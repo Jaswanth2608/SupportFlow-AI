@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Bot, FileText, Tag, AlertTriangle, Search, Shield,
+  Bot, Tag, AlertTriangle, Search,
   Loader2, RefreshCw, ChevronDown,
   Brain, Sparkles, Target, MessageSquare,
 } from 'lucide-react';
-import { StatusBadge, PriorityBadge, ConfidenceBadge } from './StatusBadge';
+import { StatusBadge, PriorityBadge } from './StatusBadge';
 import { capitalize } from '../utils/helpers';
 
 export default function AIAnalysisPanel({
@@ -86,18 +86,32 @@ export default function AIAnalysisPanel({
 
       {/* Analysis results */}
       {hasAnalysis && (
-        <div className="space-y-2">
-          {/* Summary */}
-          <AnalysisSection
-            icon={FileText}
-            title="AI Summary"
-            expanded={expandedSections.summary !== false}
-            onToggle={() => toggleSection('summary')}
+        <div className="space-y-3">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-2xl border border-brand-500/20 bg-gradient-to-br from-brand-600/10 via-surface-900/80 to-surface-900/40 p-4"
           >
-            <p className="text-sm text-surface-300 leading-relaxed">{analysis.summary}</p>
-          </AnalysisSection>
+            <div className="flex items-start gap-4">
+              <ConfidenceRing confidence={confidence ?? analysis.overallConfidence} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] uppercase tracking-wider text-brand-400 font-medium mb-1">Investigation result</p>
+                <p className="text-sm text-white font-medium leading-relaxed">{analysis.summary}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <span className="badge-info">{capitalize(analysis.detectedCategory)}</span>
+                  <PriorityBadge priority={analysis.detectedPriority} />
+                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${
+                    analysis.sentiment?.label === 'negative' ? 'text-red-400 border-red-500/20 bg-red-500/10' :
+                    analysis.sentiment?.label === 'positive' ? 'text-emerald-400 border-emerald-500/20 bg-emerald-500/10' :
+                    'text-surface-300 border-surface-600/40 bg-surface-800/60'
+                  }`}>
+                    {capitalize(analysis.sentiment?.label || 'neutral')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </motion.div>
 
-          {/* Classification */}
           <AnalysisSection
             icon={Tag}
             title="Classification"
@@ -137,24 +151,30 @@ export default function AIAnalysisPanel({
             </div>
           </AnalysisSection>
 
-          {/* Confidence */}
           <AnalysisSection
-            icon={Shield}
-            title="AI Confidence"
-            expanded={expandedSections.confidence !== false}
-            onToggle={() => toggleSection('confidence')}
+            icon={Sparkles}
+            title="Recommended Resolution"
+            expanded={expandedSections.resolution !== false}
+            onToggle={() => toggleSection('resolution')}
           >
-            <div className="flex items-center gap-4">
-              <ConfidenceRing confidence={confidence} />
-              <div className="flex-1">
-                <p className="text-xs text-surface-500 leading-relaxed">
-                  Overall confidence based on classification, knowledge matches, and historical data.
-                </p>
-              </div>
+            <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/15">
+              <p className="text-sm text-emerald-300 leading-relaxed">{analysis.resolution}</p>
             </div>
           </AnalysisSection>
 
-          {/* Knowledge */}
+          {!compact && (
+            <AnalysisSection
+              icon={MessageSquare}
+              title="Suggested Response"
+              expanded={expandedSections.response !== false}
+              onToggle={() => toggleSection('response')}
+            >
+              <div className="p-3 rounded-xl bg-brand-500/5 border border-brand-500/15">
+                <p className="text-sm text-brand-200 leading-relaxed">{analysis.suggestedResponse}</p>
+              </div>
+            </AnalysisSection>
+          )}
+
           {!compact && analysis.knowledge && analysis.knowledge.totalResults > 0 && (
             <AnalysisSection
               icon={Search}
@@ -181,19 +201,18 @@ export default function AIAnalysisPanel({
             </AnalysisSection>
           )}
 
-          {/* Similar Tickets */}
           {!compact && analysis.history && (
             <AnalysisSection
               icon={Target}
               title="Similar Resolved Cases"
               badge={analysis.history.totalResults > 0 ? `${analysis.history.totalResults} found` : undefined}
-              expanded={expandedSections.history !== false}
+              expanded={expandedSections.history}
               onToggle={() => toggleSection('history')}
             >
               {analysis.history.totalResults > 0 ? (
                 <div className="space-y-2">
                   {analysis.history.similarTickets.map((ticket, i) => (
-                    <div key={ticket.ticketId || i} className="p-3 rounded-xl bg-surface-800/40 border border-surface-700/30 group hover:border-surface-600/50 transition-colors">
+                    <div key={ticket.ticketId || i} className="p-3 rounded-xl bg-surface-800/40 border border-surface-700/30">
                       <div className="flex items-center justify-between mb-1.5">
                         <span className="text-sm font-medium text-surface-200 truncate">{ticket.subject}</span>
                         <SimilarityBadge score={ticket.similarity} />
@@ -215,33 +234,6 @@ export default function AIAnalysisPanel({
             </AnalysisSection>
           )}
 
-          {/* Recommended Resolution */}
-          <AnalysisSection
-            icon={Sparkles}
-            title="Recommended Resolution"
-            expanded={expandedSections.resolution !== false}
-            onToggle={() => toggleSection('resolution')}
-          >
-            <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/15">
-              <p className="text-sm text-emerald-300 leading-relaxed">{analysis.resolution}</p>
-            </div>
-          </AnalysisSection>
-
-          {/* Suggested Response */}
-          {!compact && (
-            <AnalysisSection
-              icon={MessageSquare}
-              title="Suggested Response"
-              expanded={expandedSections.response}
-              onToggle={() => toggleSection('response')}
-            >
-              <div className="p-3 rounded-xl bg-brand-500/5 border border-brand-500/15">
-                <p className="text-sm text-brand-200 leading-relaxed">{analysis.suggestedResponse}</p>
-              </div>
-            </AnalysisSection>
-          )}
-
-          {/* Escalation */}
           {analysis.shouldEscalate && (
             <AnalysisSection
               icon={AlertTriangle}
@@ -280,7 +272,6 @@ export default function AIAnalysisPanel({
             </AnalysisSection>
           )}
 
-          {/* Reasoning */}
           {!compact && (
             <AnalysisSection
               icon={Bot}
@@ -288,7 +279,7 @@ export default function AIAnalysisPanel({
               expanded={expandedSections.reasoning}
               onToggle={() => toggleSection('reasoning')}
             >
-              <p className="text-sm text-surface-400 leading-relaxed whitespace-pre-line font-mono text-xs">{analysis.reasoning}</p>
+              <p className="text-surface-400 leading-relaxed whitespace-pre-line font-mono text-xs">{analysis.reasoning}</p>
             </AnalysisSection>
           )}
         </div>
@@ -355,7 +346,9 @@ function AnalysisSection({ icon: Icon, title, badge, expanded, onToggle, accent,
       }`}
     >
       <button
+        type="button"
         onClick={onToggle}
+        aria-expanded={expanded}
         className="w-full flex items-center justify-between px-4 py-3 hover:bg-surface-800/30 transition-colors"
       >
         <div className="flex items-center gap-2.5">

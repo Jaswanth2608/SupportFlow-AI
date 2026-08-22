@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Ticket, CheckCircle2, AlertTriangle, Clock, TrendingUp } from 'lucide-react';
 import { api } from '../services/api';
 import MetricCard from '../components/MetricCard';
+import Skeleton from '../components/Skeleton';
 
 export default function Analytics() {
   const [data, setData] = useState(null);
@@ -23,8 +24,13 @@ export default function Analytics() {
 
   if (loading) {
     return (
-      <div className="p-6 lg:p-8">
-        <div className="text-center py-20 text-surface-500 text-sm">Loading analytics...</div>
+      <div className="p-6 lg:p-8 space-y-6">
+        <Skeleton className="h-8 w-40" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="card p-5"><Skeleton className="h-16 w-full" /></div>
+          ))}
+        </div>
       </div>
     );
   }

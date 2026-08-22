@@ -33,7 +33,7 @@ export default function MetricCard({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay, ease: [0.4, 0, 0.2, 1] }}
-      className="metric-card group"
+      className="metric-card group hover:-translate-y-0.5 hover:border-surface-700/70"
     >
       <div className="flex items-start justify-between">
         <div className="flex-1">

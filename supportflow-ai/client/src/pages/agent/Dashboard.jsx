@@ -5,6 +5,7 @@ import MetricCard from '../../components/MetricCard';
 import { useTickets } from '../../hooks/useTickets';
 import { useAuth } from '../../context/AuthContext';
 import { StatusBadge, PriorityBadge, ConfidenceBadge } from '../../components/StatusBadge';
+import { TicketListSkeleton } from '../../components/Skeleton';
 
 export default function AgentDashboard() {
   const { user } = useAuth();
@@ -107,7 +108,7 @@ export default function AgentDashboard() {
           </div>
 
           {loading ? (
-            <div className="text-center py-8 text-surface-500 text-sm">Loading...</div>
+            <TicketListSkeleton rows={4} />
           ) : recentTickets.length === 0 ? (
             <div className="text-center py-8">
               <Bot className="w-8 h-8 mx-auto mb-2 text-surface-600" />

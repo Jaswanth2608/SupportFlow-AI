@@ -17,7 +17,6 @@ import CustomerTicketDetails from './pages/customer/TicketDetails';
 
 // Agent pages
 import AgentDashboard from './pages/agent/Dashboard';
-import AgentTicketQueue from './pages/agent/TicketQueue';
 import AgentTicketDetails from './pages/agent/AgentTicketDetails';
 
 // Shared pages

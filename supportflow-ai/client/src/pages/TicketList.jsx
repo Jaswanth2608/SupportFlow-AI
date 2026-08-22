@@ -7,6 +7,8 @@ import { useAuth } from '../context/AuthContext';
 import { formatDateTime, capitalize } from '../utils/helpers';
 import { StatusBadge, PriorityBadge, ConfidenceBadge } from '../components/StatusBadge';
 import { TICKET_CATEGORIES, TICKET_STATUSES } from '../utils/constants';
+import EmptyState from '../components/EmptyState';
+import { TicketListSkeleton } from '../components/Skeleton';
 
 export default function TicketList() {
   const { user } = useAuth();
@@ -75,12 +77,13 @@ export default function TicketList() {
 
       {/* Ticket list */}
       {loading ? (
-        <div className="text-center py-16 text-surface-500 text-sm">Loading tickets...</div>
+        <TicketListSkeleton />
       ) : tickets.length === 0 ? (
-        <div className="card p-16 text-center">
-          <Bot className="w-10 h-10 mx-auto mb-3 text-surface-600" />
-          <p className="text-surface-400 text-sm">No tickets found</p>
-        </div>
+        <EmptyState
+          icon={Bot}
+          title="No tickets found"
+          description="Try a different search, or create a new ticket from the dashboard."
+        />
       ) : (
         <div className="space-y-2">
           {tickets.map((ticket, i) => (
@@ -92,7 +95,7 @@ export default function TicketList() {
             >
               <Link
                 to={`/tickets/${ticket.id}`}
-                className="card p-4 flex items-center gap-4 hover:border-surface-700/60 transition-all group block"
+                className="card p-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:border-brand-500/20 transition-all group block"
               >
                 <div className="p-2 rounded-xl bg-brand-500/10 border border-brand-500/20 shrink-0 group-hover:scale-110 transition-transform">
                   <Ticket className="w-4 h-4 text-brand-400" />
@@ -109,7 +112,7 @@ export default function TicketList() {
                     <span>{formatDateTime(ticket.created_at)}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                   <StatusBadge status={ticket.status} />
                   <PriorityBadge priority={ticket.priority} />
                   <ConfidenceBadge confidence={ticket.ai_confidence} />

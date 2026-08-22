@@ -27,7 +27,7 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-surface-950 flex items-center justify-center p-6 relative overflow-hidden">
+    <div className="min-h-screen bg-surface-950 flex items-center justify-center p-6 relative overflow-x-hidden">
       {/* Background */}
       <div className="absolute inset-0">
         <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] bg-brand-600/8 rounded-full blur-[120px]" />

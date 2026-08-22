@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader';
 import { useKnowledge } from '../hooks/useKnowledge';
 import { formatDateTime, capitalize, truncate } from '../utils/helpers';
 import { api } from '../services/api';
+import { TicketListSkeleton } from '../components/Skeleton';
 
 const CATEGORIES = ['all', 'general', 'technical', 'billing', 'onboarding', 'compliance', 'security'];
 
@@ -75,7 +76,7 @@ export default function KnowledgeBase() {
         {/* Document list */}
         <div className={`${selectedDoc ? 'lg:col-span-1' : 'lg:col-span-3'}`}>
           {loading ? (
-            <div className="text-center py-16 text-surface-500 text-sm">Loading documents...</div>
+            <TicketListSkeleton rows={4} />
           ) : documents.length === 0 ? (
             <div className="card p-16 text-center">
               <BookOpen className="w-10 h-10 mx-auto mb-3 text-surface-600" />

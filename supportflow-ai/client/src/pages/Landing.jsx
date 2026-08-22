@@ -5,9 +5,11 @@ import {
   ArrowRight, Zap, Brain, Target, Shield,
   Ticket, BookOpen, Tag, Search, GitBranch,
   Sparkles, MessageSquare, CheckCircle2, Cpu, Activity,
+  Users, Headphones, Database, Server, Bot,
 } from 'lucide-react';
 import LandingNavbar from '../components/landing/LandingNavbar';
 import LandingFooter from '../components/landing/LandingFooter';
+import TicketFlowScene from '../components/landing/TicketFlowScene';
 import { useMouse } from '../hooks/useMouse';
 import { useTilt } from '../hooks/useTilt';
 
@@ -65,12 +67,14 @@ export default function Landing() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-surface-950 text-surface-100 overflow-hidden">
+    <div id="top" className="min-h-screen bg-surface-950 text-surface-100 overflow-x-hidden">
       <LandingNavbar />
       <HeroSection mouse={mouse} reducedMotion={reducedMotion} />
       <ScrollStory />
       <LiveDemoSection />
       <FeaturesSection />
+      <CapabilitiesSection />
+      <TechnologySection />
       <FinalCTA />
       <LandingFooter />
     </div>
@@ -125,8 +129,8 @@ function HeroSection({ mouse, reducedMotion }) {
   }, []);
 
   return (
-    <section ref={ref} className="relative h-[250vh]">
-      <div className="sticky top-0 h-screen flex items-center justify-center overflow-hidden">
+    <section ref={ref} id="hero" className="relative min-h-screen pt-16">
+      <div className="relative min-h-[calc(100vh-4rem)] flex items-center overflow-x-hidden">
         {/* Ambient background */}
         <motion.div style={{ y: bgShift }} className="absolute inset-0">
           <div className="absolute top-1/3 left-1/4 w-[700px] h-[700px] bg-brand-600/8 rounded-full blur-[140px]" />
@@ -171,7 +175,7 @@ function HeroSection({ mouse, reducedMotion }) {
 
         {/* 3D AI Core Visualization */}
         <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-15 pointer-events-none hidden lg:block"
           style={{ perspective: '1200px', perspectiveOrigin: '50% 50%' }}
         >
           <motion.div
@@ -296,8 +300,9 @@ function HeroSection({ mouse, reducedMotion }) {
         {/* Hero Text */}
         <motion.div
           style={{ y: textY, opacity: textOpacity }}
-          className="relative z-10 max-w-6xl mx-auto px-6 text-center"
+          className="relative z-10 w-full max-w-7xl mx-auto px-6 py-16 lg:py-20 grid lg:grid-cols-2 gap-10 lg:gap-8 items-center"
         >
+          <div className="text-center lg:text-left">
           {/* Badge */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -314,7 +319,7 @@ function HeroSection({ mouse, reducedMotion }) {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.4 }}
-            className="text-5xl md:text-7xl lg:text-8xl font-black tracking-tight mb-6 leading-[0.95]"
+            className="text-4xl md:text-6xl lg:text-7xl font-black tracking-display mb-6 leading-[0.95]"
           >
             <span className="text-white">Turn Every</span>
             <br />
@@ -329,7 +334,7 @@ function HeroSection({ mouse, reducedMotion }) {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.6 }}
-            className="text-lg md:text-xl text-surface-400 max-w-2xl mx-auto mb-10 leading-relaxed"
+            className="text-lg md:text-xl text-surface-400 max-w-xl mx-auto lg:mx-0 mb-10 leading-relaxed"
           >
             SupportFlow AI analyzes customer conversations, understands intent, retrieves
             relevant knowledge, learns from similar resolved tickets, and recommends
@@ -342,17 +347,20 @@ function HeroSection({ mouse, reducedMotion }) {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.7 }}
-            className="flex flex-col sm:flex-row items-center justify-center gap-4"
+            className="flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-4"
           >
-            <Link to="/dashboard" className="btn-primary text-base px-8 py-3">
+            <Link to="/signup" className="btn-primary text-base px-8 py-3">
               <Zap className="w-5 h-5" />
-              Explore Dashboard
+              Get Started
             </Link>
-            <Link to="/login" className="btn-secondary text-base px-8 py-3">
-              View AI Demo
+            <a href="#workflow" className="btn-secondary text-base px-8 py-3">
+              See how it works
               <ArrowRight className="w-5 h-5" />
-            </Link>
+            </a>
           </motion.div>
+          </div>
+
+          <TicketFlowScene reducedMotion={reducedMotion} mouse={mouse} />
         </motion.div>
 
         {/* Scroll indicator */}
@@ -386,7 +394,7 @@ function HeroSection({ mouse, reducedMotion }) {
 /* ── Scroll Story Sections ──────────────────────────────── */
 function ScrollStory() {
   return (
-    <div className="relative">
+    <div id="workflow" className="relative scroll-mt-20">
       <StoryDivider />
       <StorySectionIntro />
       <StorySectionPipeline />
@@ -415,13 +423,12 @@ function StorySection({ children, className = '', id }) {
     offset: ['start end', 'end start'],
   });
 
-  const y = useTransform(scrollYProgress, [0, 1], [60, -60]);
-  const opacity = useTransform(scrollYProgress, [0, 0.2, 0.8, 1], [0, 1, 1, 0]);
-  const scale = useTransform(scrollYProgress, [0, 0.2, 0.8, 1], [0.95, 1, 1, 0.95]);
+  const y = useTransform(scrollYProgress, [0, 0.18], [32, 0]);
+  const opacity = useTransform(scrollYProgress, [0, 0.12], [0.35, 1]);
 
   return (
-    <section ref={ref} id={id} className={`relative py-24 md:py-32 ${className}`}>
-      <motion.div style={{ y, opacity, scale }} className="max-w-6xl mx-auto px-6">
+    <section ref={ref} id={id} className={`relative py-24 md:py-32 scroll-mt-20 ${className}`}>
+      <motion.div style={{ y, opacity }} className="max-w-6xl mx-auto px-6">
         {children}
       </motion.div>
     </section>
@@ -1126,7 +1133,7 @@ function DemoRow({ label, value, badge }) {
 /* ── Features Section ───────────────────────────────────── */
 function FeaturesSection() {
   return (
-    <StorySection>
+    <StorySection id="features">
       <SectionHeader
         label="Capabilities"
         title="Built for Intelligence"
@@ -1160,10 +1167,91 @@ function FeatureCard({ feature, index }) {
   );
 }
 
+function CapabilitiesSection() {
+  return (
+    <StorySection id="capabilities">
+      <SectionHeader
+        label="Built for both sides of support"
+        title="Customer and agent workspaces"
+        description="Customers get a clear path to answers. Agents get an investigation console with AI recommendations they can trust."
+      />
+      <div className="grid md:grid-cols-2 gap-6">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          className="card-glass p-8"
+        >
+          <div className="w-11 h-11 rounded-xl bg-brand-500/10 border border-brand-500/20 flex items-center justify-center mb-5">
+            <Users className="w-5 h-5 text-brand-400" />
+          </div>
+          <h3 className="text-xl font-semibold text-white mb-3">Customers</h3>
+          <ul className="space-y-3 text-sm text-surface-400">
+            <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" /> Create tickets with context in seconds</li>
+            <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" /> Track status, priority, and AI-assisted updates</li>
+            <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" /> Receive clear suggested resolutions</li>
+          </ul>
+        </motion.div>
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ delay: 0.1 }}
+          className="card-glass p-8"
+        >
+          <div className="w-11 h-11 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center mb-5">
+            <Headphones className="w-5 h-5 text-accent-light" />
+          </div>
+          <h3 className="text-xl font-semibold text-white mb-3">Agents</h3>
+          <ul className="space-y-3 text-sm text-surface-400">
+            <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" /> Queue, filter, and inspect every ticket</li>
+            <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" /> Run Gemini or Ollama analysis from the ticket view</li>
+            <li className="flex gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" /> Review knowledge, similar cases, and recommended actions</li>
+          </ul>
+        </motion.div>
+      </div>
+    </StorySection>
+  );
+}
+
+function TechnologySection() {
+  const items = [
+    { icon: Brain, title: 'Gemini & Ollama', body: 'Switch AI providers without changing the ticket workflow.' },
+    { icon: Database, title: 'MongoDB', body: 'Tickets and AI analysis persist so work survives reloads.' },
+    { icon: Server, title: 'Express API', body: 'A dedicated investigation pipeline: context, decision, action.' },
+    { icon: Bot, title: 'Agent tools', body: 'Knowledge search, similar tickets, and customer history gathered in-app.' },
+  ];
+  return (
+    <StorySection id="technology">
+      <SectionHeader
+        label="Stack"
+        title="Technology behind the investigation"
+        description="Presentation labels only — the product still uses the same verified backend and providers."
+      />
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {items.map((item, i) => (
+          <motion.div
+            key={item.title}
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: i * 0.06 }}
+            className="card p-5 hover:border-brand-500/20"
+          >
+            <item.icon className="w-5 h-5 text-brand-400 mb-3" />
+            <h3 className="text-sm font-semibold text-white mb-1">{item.title}</h3>
+            <p className="text-xs text-surface-400 leading-relaxed">{item.body}</p>
+          </motion.div>
+        ))}
+      </div>
+    </StorySection>
+  );
+}
+
 /* ── Final CTA ──────────────────────────────────────────── */
 function FinalCTA() {
   return (
-    <section className="relative py-32 overflow-hidden">
+    <section id="cta" className="relative py-32 overflow-x-hidden scroll-mt-20">
       {/* Background glow */}
       <div className="absolute inset-0">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-brand-600/6 rounded-full blur-[180px]" />

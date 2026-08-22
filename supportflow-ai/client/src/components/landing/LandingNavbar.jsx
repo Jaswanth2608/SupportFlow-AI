@@ -3,13 +3,20 @@ import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Menu, X, Zap } from 'lucide-react';
 
+const SECTIONS = [
+  { href: '#workflow', label: 'How it works' },
+  { href: '#features', label: 'Features' },
+  { href: '#capabilities', label: 'Roles' },
+  { href: '#technology', label: 'Technology' },
+];
+
 export default function LandingNavbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
@@ -25,15 +32,25 @@ export default function LandingNavbar() {
       }`}
     >
       <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-        {/* Logo */}
-        <Link to="/" className="flex items-center gap-2.5">
+        <a href="#top" className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-500 to-accent flex items-center justify-center shadow-glow">
             <Bot className="w-4 h-4 text-white" />
           </div>
           <span className="font-bold text-white text-sm tracking-tight">SupportFlow AI</span>
-        </Link>
+        </a>
 
-        {/* Desktop nav */}
+        <div className="hidden lg:flex items-center gap-1">
+          {SECTIONS.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="px-3 py-2 text-sm text-surface-400 hover:text-white rounded-xl hover:bg-white/5 transition-colors"
+            >
+              {item.label}
+            </a>
+          ))}
+        </div>
+
         <div className="hidden md:flex items-center gap-2">
           <Link to="/login" className="btn-ghost text-sm">
             Sign In
@@ -44,7 +61,6 @@ export default function LandingNavbar() {
           </Link>
         </div>
 
-        {/* Mobile toggle */}
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
           className="md:hidden p-2 rounded-xl text-surface-400 hover:text-white hover:bg-surface-800/60 transition-colors"
@@ -55,16 +71,25 @@ export default function LandingNavbar() {
         </button>
       </div>
 
-      {/* Mobile menu */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="md:hidden bg-surface-950/95 backdrop-blur-xl border-b border-white/5"
+            className="md:hidden bg-surface-950/95 backdrop-blur-xl border-b border-white/5 overflow-hidden"
           >
-            <div className="px-6 py-4 space-y-2">
+            <div className="px-6 py-4 space-y-1">
+              {SECTIONS.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="block px-3 py-2 text-sm text-surface-300 rounded-xl hover:bg-white/5"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  {item.label}
+                </a>
+              ))}
               <Link to="/login" className="block btn-ghost text-sm w-full text-left" onClick={() => setMobileOpen(false)}>
                 Sign In
               </Link>

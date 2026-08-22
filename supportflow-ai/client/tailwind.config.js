@@ -47,6 +47,9 @@ export default {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
       },
+      letterSpacing: {
+        display: '-0.04em',
+      },
       boxShadow: {
         'glow': '0 0 20px rgba(92, 124, 250, 0.15)',
         'glow-lg': '0 0 40px rgba(92, 124, 250, 0.2)',

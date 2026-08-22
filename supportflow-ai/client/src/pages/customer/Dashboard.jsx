@@ -6,6 +6,8 @@ import { useTickets } from '../../hooks/useTickets';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateTime } from '../../utils/helpers';
 import { StatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { TicketListSkeleton } from '../../components/Skeleton';
+import EmptyState from '../../components/EmptyState';
 
 export default function CustomerDashboard() {
   const { user } = useAuth();
@@ -57,15 +59,18 @@ export default function CustomerDashboard() {
         </div>
 
         {loading ? (
-          <div className="text-center py-12 text-surface-500 text-sm">Loading...</div>
+          <TicketListSkeleton rows={4} />
         ) : recentTickets.length === 0 ? (
-          <div className="card p-12 text-center">
-            <Bot className="w-10 h-10 mx-auto mb-3 text-surface-600" />
-            <p className="text-surface-400 text-sm mb-4">No tickets yet</p>
-            <Link to="/tickets/new" className="btn-primary text-sm">
-              <Plus className="w-4 h-4" /> Create your first ticket
-            </Link>
-          </div>
+          <EmptyState
+            icon={Bot}
+            title="No tickets yet"
+            description="Create a ticket and the AI investigation pipeline can help resolve it."
+            action={
+              <Link to="/tickets/new" className="btn-primary text-sm">
+                <Plus className="w-4 h-4" /> Create your first ticket
+              </Link>
+            }
+          />
         ) : (
           <div className="space-y-2">
             {recentTickets.map((ticket, i) => (
