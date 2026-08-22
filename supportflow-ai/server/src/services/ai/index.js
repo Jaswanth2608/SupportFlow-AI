@@ -14,6 +14,7 @@ import { makeDecision } from './decisionAgent.js';
 import { executeAction } from './actionAgent.js';
 import { evaluateEscalation } from './escalationAgent.js';
 import { investigateWithGemini } from './geminiAgent.js';
+import { investigateWithOllama } from './ollamaAgent.js';
 
 export {
   analyzeTicket,
@@ -23,6 +24,7 @@ export {
   executeAction,
   evaluateEscalation,
   investigateWithGemini,
+  investigateWithOllama,
 };
 
 /**

@@ -83,7 +83,8 @@ const startServer = async () => {
       console.log(`🎫 Tickets: http://localhost:${PORT}/api/tickets`);
       console.log(`📚 Knowledge: http://localhost:${PORT}/api/knowledge`);
       console.log(`📊 Analytics: http://localhost:${PORT}/api/analytics`);
-      console.log('🗄️  Database: MongoDB');
+      console.log(`🗄️  Database: MongoDB`);
+      console.log(`🤖 AI_PROVIDER: ${process.env.AI_PROVIDER || '(unset)'}`);
       console.log('========================================');
       console.log('');
     });

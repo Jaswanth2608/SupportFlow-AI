@@ -6,9 +6,94 @@
  * GET  /api/tickets/:id/analysis — retrieves stored analysis results
  */
 
-import { investigateTicket, investigateWithGemini } from '../services/ai/index.js';
+import { investigateTicket, investigateWithGemini, investigateWithOllama } from '../services/ai/index.js';
 import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
+
+function resolveAiProvider() {
+  const raw = (process.env.AI_PROVIDER || '').trim().toLowerCase();
+  if (raw === 'ollama' || raw === 'gemini') return raw;
+  if (!raw) {
+    return process.env.GEMINI_API_KEY ? 'gemini' : 'rules';
+  }
+  throw new Error(`Unknown AI_PROVIDER "${process.env.AI_PROVIDER}". Use gemini or ollama.`);
+}
+
+function mapLlmResult(llmResult, providerLabel) {
+  return {
+    analysis: {
+      ticketId: llmResult.ticketId,
+      summary: llmResult.summary,
+      detectedCategory: llmResult.detectedCategory,
+      categoryConfidence: llmResult.categoryConfidence,
+      detectedPriority: llmResult.detectedPriority,
+      priorityConfidence: llmResult.priorityConfidence,
+      sentiment: llmResult.sentiment,
+      keywords: llmResult.keywords,
+      entities: llmResult.entities,
+      overallConfidence: llmResult.overallConfidence,
+      analyzedAt: llmResult.analyzedAt,
+      implemented: llmResult.implemented,
+    },
+    knowledge: llmResult.knowledge,
+    history: llmResult.history,
+    decision: {
+      shouldEscalate: llmResult.escalationRequired,
+      escalationScore: llmResult.escalationRequired ? 0.8 : 0.1,
+      escalationReasons: llmResult.escalationRequired ? [`${providerLabel} agent recommended escalation`] : [],
+      recommendedAction: llmResult.decision,
+      resolution: llmResult.recommendedResolution,
+      suggestedResponse: llmResult.suggestedResponse,
+      reasoning: llmResult.reasoning,
+      confidence: llmResult.overallConfidence,
+      implemented: true,
+    },
+    result: null,
+    provider: providerLabel,
+    geminiMeta: providerLabel === 'gemini' ? {
+      toolsUsed: llmResult.toolsUsed,
+      agentState: llmResult.agentState,
+      intent: llmResult.intent,
+      decision: llmResult.decision,
+    } : undefined,
+    ollamaMeta: providerLabel === 'ollama' ? {
+      toolsUsed: llmResult.toolsUsed,
+      agentState: llmResult.agentState,
+      intent: llmResult.intent,
+      decision: llmResult.decision,
+      model: llmResult.model,
+    } : undefined,
+  };
+}
+
+async function respondWithProviderFailure(res, ticket, err, errorTitle) {
+  console.error(`[AI] ${errorTitle}:`, err.message);
+  const previousAnalysis = ticket.ai_analysis;
+  const hasPrevious = previousAnalysis && previousAnalysis.implemented === true;
+  const { transformTicket } = await import('../utils/transform.js');
+
+  if (hasPrevious) {
+    console.log(`[AI] Preserving previous analysis for ticket ${ticket._id}`);
+    const prevTicket = transformTicket(ticket);
+    prevTicket.ai_analysis = previousAnalysis;
+    return res.status(200).json({
+      success: false,
+      error: 'AI re-analysis failed',
+      message: err.message,
+      previousAnalysis: true,
+      analysis: previousAnalysis,
+      ticket: prevTicket,
+    });
+  }
+
+  return res.status(200).json({
+    success: false,
+    error: 'AI analysis failed',
+    message: err.message,
+    analysis: null,
+    ticket: transformTicket(ticket),
+  });
+}
 
 /**
  * Trigger AI analysis for a ticket.
@@ -20,106 +105,49 @@ export async function analyzeTicket(req, res, next) {
   try {
     const { id } = req.params;
 
-    // Verify ticket exists
     const ticket = await Ticket.findById(id).lean();
     if (!ticket) {
       throw new AppError('Ticket not found', 404);
     }
 
-    // Run the full investigation pipeline
-    // Gemini agent when GEMINI_API_KEY is configured, rule-based otherwise.
-    // When Gemini is configured and fails, return a controlled error — do NOT silently fall back.
-    const hasGemini = !!process.env.GEMINI_API_KEY;
+    let provider;
+    try {
+      provider = resolveAiProvider();
+    } catch (providerErr) {
+      return respondWithProviderFailure(res, ticket, providerErr, 'Invalid AI provider');
+    }
+
     let results;
-    if (hasGemini) {
-      console.log(`[AI] Using Gemini agent for ticket ${id}`);
+    if (provider === 'gemini' || provider === 'ollama') {
+      if (provider === 'gemini' && !process.env.GEMINI_API_KEY) {
+        return respondWithProviderFailure(
+          res,
+          ticket,
+          new Error('Gemini is unavailable: GEMINI_API_KEY is not configured'),
+          'Gemini unavailable'
+        );
+      }
+
+      const investigateFn = provider === 'gemini' ? investigateWithGemini : investigateWithOllama;
+      console.log(`[AI] Using ${provider} agent for ticket ${id}`);
       try {
-        const geminiResult = await investigateWithGemini(id);
-        // Map Gemini result to the same shape as investigateTicket output
-        results = {
-          analysis: {
-            ticketId: geminiResult.ticketId,
-            summary: geminiResult.summary,
-            detectedCategory: geminiResult.detectedCategory,
-            categoryConfidence: geminiResult.categoryConfidence,
-            detectedPriority: geminiResult.detectedPriority,
-            priorityConfidence: geminiResult.priorityConfidence,
-            sentiment: geminiResult.sentiment,
-            keywords: geminiResult.keywords,
-            entities: geminiResult.entities,
-            overallConfidence: geminiResult.overallConfidence,
-            analyzedAt: geminiResult.analyzedAt,
-            implemented: geminiResult.implemented,
-          },
-          knowledge: geminiResult.knowledge,
-          history: geminiResult.history,
-          decision: {
-            shouldEscalate: geminiResult.escalationRequired,
-            escalationScore: geminiResult.escalationRequired ? 0.8 : 0.1,
-            escalationReasons: geminiResult.escalationRequired ? ['Gemini agent recommended escalation'] : [],
-            recommendedAction: geminiResult.decision,
-            resolution: geminiResult.recommendedResolution,
-            suggestedResponse: geminiResult.suggestedResponse,
-            reasoning: geminiResult.reasoning,
-            confidence: geminiResult.overallConfidence,
-            implemented: true,
-          },
-          result: null,
-          geminiMeta: {
-            toolsUsed: geminiResult.toolsUsed,
-            agentState: geminiResult.agentState,
-            intent: geminiResult.intent,
-            decision: geminiResult.decision,
-          },
-        };
-        // Execute the action via the existing action agent (backend validation)
+        const llmResult = await investigateFn(id);
+        results = mapLlmResult(llmResult, provider);
         const { executeAction, evaluateEscalation } = await import('../services/ai/index.js');
-        if (geminiResult.escalationRequired) {
+        if (llmResult.escalationRequired) {
           const escalation = await evaluateEscalation(id, { ...results.decision, analysis: results.analysis });
           results.result = { type: 'escalation', ...escalation };
         } else {
           results.result = await executeAction(id, results.decision);
         }
-      } catch (geminiErr) {
-        // Gemini failed — do NOT fall back to rule-based.
-        // If a previous successful analysis exists, preserve it.
-        console.error(`[AI] Gemini agent failed for ticket ${id}:`, geminiErr.message);
-        const previousAnalysis = ticket.ai_analysis;
-        const hasPrevious = previousAnalysis && previousAnalysis.implemented === true;
-
-        if (hasPrevious) {
-          // Preserve the existing successful analysis — do NOT overwrite MongoDB
-          console.log(`[AI] Preserving previous analysis for ticket ${id}`);
-          const { transformTicket: ttPrev } = await import('../utils/transform.js');
-          const prevTicket = ttPrev(ticket);
-          prevTicket.ai_analysis = previousAnalysis;
-          return res.status(200).json({
-            success: false,
-            error: 'AI re-analysis failed',
-            message: geminiErr.message,
-            previousAnalysis: true,
-            analysis: previousAnalysis,
-            ticket: prevTicket,
-          });
-        }
-
-        // No previous analysis exists — return error without persisting fake analysis
-        const { transformTicket: ttErr } = await import('../utils/transform.js');
-        return res.status(200).json({
-          success: false,
-          error: 'AI analysis failed',
-          message: geminiErr.message,
-          analysis: null,
-          ticket: ttErr(ticket),
-        });
+      } catch (llmErr) {
+        return respondWithProviderFailure(res, ticket, llmErr, `${provider} agent failed for ticket ${id}`);
       }
     } else {
-      console.log(`[AI] Using rule-based pipeline for ticket ${id} (no GEMINI_API_KEY)`);
+      console.log(`[AI] Using rule-based pipeline for ticket ${id} (no AI_PROVIDER / GEMINI_API_KEY)`);
       results = await investigateTicket(id);
     }
 
-    // Flatten: investigateTicket returns { analysis, knowledge, history, decision, result }
-    // We store this directly — the panel reads it as analysis.knowledge, analysis.decision, etc.
     const flatAnalysis = {
       ticketId: results.analysis.ticketId,
       summary: results.analysis.summary,
@@ -144,24 +172,19 @@ export async function analyzeTicket(req, res, next) {
       reasoning: results.decision.reasoning,
       escalation: results.result?.type === 'escalation' ? results.result : null,
       actionResult: results.result?.type !== 'escalation' ? results.result : null,
-      // Gemini agent metadata (only present when Gemini was used)
       ...(results.geminiMeta ? { gemini: results.geminiMeta } : {}),
+      ...(results.ollamaMeta ? { ollama: results.ollamaMeta } : {}),
     };
 
-    // Persist ai_analysis to MongoDB so it survives page reloads.
-    // Strip internal geminiMeta before persisting — it is not for the frontend.
-    const { gemini: _geminiInternal, ...persistableAnalysis } = flatAnalysis;
+    const { gemini: _geminiInternal, ollama: _ollamaInternal, ...persistableAnalysis } = flatAnalysis;
     await Ticket.findByIdAndUpdate(id, {
       $set: { ai_analysis: persistableAnalysis },
     });
 
-    // Fetch the updated ticket (actionAgent may have modified ai_confidence etc.)
     const updatedTicket = await Ticket.findById(id).lean();
 
-    // Apply the transform so the frontend gets the right shape
     const { transformTicket } = await import('../utils/transform.js');
     const transformed = transformTicket(updatedTicket);
-    // Override ai_analysis with our flattened version
     transformed.ai_analysis = flatAnalysis;
 
     res.json({
