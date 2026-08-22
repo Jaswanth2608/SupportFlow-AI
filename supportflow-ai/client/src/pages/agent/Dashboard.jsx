@@ -12,7 +12,7 @@ export default function AgentDashboard() {
   const { tickets, loading } = useTickets();
 
   const totalTickets = tickets.length;
-  const openTickets = tickets.filter(t => t.status === 'open' || t.status === 'in_progress').length;
+  const openTickets = tickets.filter(t => t.status === 'open' || t.status === 'in_progress' || t.status === 'waiting_for_customer').length;
   const resolvedTickets = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
   const escalatedTickets = tickets.filter(t => t.status === 'escalated').length;
   const aiProcessed = tickets.filter(t => t.ai_confidence != null).length;

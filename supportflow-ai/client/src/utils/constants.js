@@ -1,10 +1,20 @@
 export const TICKET_STATUSES = {
   OPEN: 'open',
   IN_PROGRESS: 'in_progress',
+  WAITING_FOR_CUSTOMER: 'waiting_for_customer',
   RESOLVED: 'resolved',
   ESCALATED: 'escalated',
   CLOSED: 'closed',
 };
+
+export const ESCALATION_TEAMS = [
+  'Billing Support',
+  'Technical Engineering',
+  'Account Management',
+  'Product Team',
+  'Engineering',
+  'General Support',
+];
 
 export const TICKET_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 
@@ -26,6 +36,7 @@ export const ROLES = {
 export const STATUS_COLORS = {
   open: 'bg-blue-100 text-blue-800',
   in_progress: 'bg-yellow-100 text-yellow-800',
+  waiting_for_customer: 'bg-purple-100 text-purple-800',
   resolved: 'bg-green-100 text-green-800',
   escalated: 'bg-red-100 text-red-800',
   closed: 'bg-surface-100 text-surface-600',

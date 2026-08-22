@@ -47,7 +47,8 @@ export async function investigateTicket(ticketId) {
   // Stage 4: Make a decision
   const decision = await makeDecision({ analysis, knowledge, history });
 
-  // Stage 5: Execute action or escalate
+  // Stage 5: Record the recommended action for human approval.
+  // Never mutate ticket lifecycle status during analysis.
   let result;
   if (decision.shouldEscalate) {
     const escalation = await evaluateEscalation(ticketId, { ...decision, analysis });

@@ -5,6 +5,7 @@
 import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { transformTicket } from '../utils/transform.js';
+import { buildActivity } from '../utils/workflow.js';
 
 export async function getTickets(req, res, next) {
   try {
@@ -102,6 +103,18 @@ export async function createTicket(req, res, next) {
       customer_id,
       customer_name: customer_name || '',
       customer_email: customer_email || '',
+      activity: [
+        buildActivity({
+          type: 'ticket_created',
+          actor: {
+            id: customer_id,
+            name: customer_name || '',
+            role: 'customer',
+          },
+          to_status: 'open',
+          message: 'Ticket created',
+        }),
+      ],
     });
 
     res.status(201).json(transformTicket(ticket.toObject()));
@@ -110,11 +123,28 @@ export async function createTicket(req, res, next) {
   }
 }
 
+const PROTECTED_TICKET_FIELDS = [
+  'messages',
+  'activity',
+  'ai_analysis',
+  'ai_actions',
+  'status',
+  'escalation',
+  'resolution_note',
+  'resolved_at',
+  'closed_at',
+];
+
 export async function updateTicket(req, res, next) {
   try {
+    const updates = { ...req.body };
+    for (const field of PROTECTED_TICKET_FIELDS) {
+      delete updates[field];
+    }
+
     const ticket = await Ticket.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      updates,
       {
         new: true,
         runValidators: true,

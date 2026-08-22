@@ -14,7 +14,7 @@ export default function CustomerDashboard() {
   const { tickets, loading } = useTickets();
 
   const totalTickets = tickets.length;
-  const openTickets = tickets.filter(t => t.status === 'open' || t.status === 'in_progress').length;
+  const openTickets = tickets.filter(t => t.status === 'open' || t.status === 'in_progress' || t.status === 'waiting_for_customer').length;
   const resolvedTickets = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
   const recentTickets = tickets.slice(0, 5);
 

@@ -29,6 +29,10 @@ export function transformTicket(doc) {
     ai_summary: doc.ai_summary ?? '',
     ai_resolution: doc.ai_resolution ?? '',
     ai_analysis: doc.ai_analysis ?? null,
+    resolution_note: doc.resolution_note ?? '',
+    resolved_at: doc.resolved_at ?? null,
+    closed_at: doc.closed_at ?? null,
+    escalation: doc.escalation ?? null,
     created_at: doc.createdAt ?? doc.created_at,
     updated_at: doc.updatedAt ?? doc.updated_at,
 
@@ -41,7 +45,23 @@ export function transformTicket(doc) {
       : null,
 
     messages: (doc.messages ?? []).map(transformMessage),
+    activity: (doc.activity ?? []).map(transformActivity),
     ai_actions: doc.ai_actions ?? [],
+  };
+}
+
+function transformActivity(item) {
+  return {
+    id: item._id?.toString?.() ?? item.id,
+    type: item.type,
+    actor_id: item.actor_id,
+    actor_name: item.actor_name,
+    actor_role: item.actor_role,
+    from_status: item.from_status ?? null,
+    to_status: item.to_status ?? null,
+    message: item.message ?? '',
+    metadata: item.metadata ?? {},
+    created_at: item.createdAt ?? item.created_at,
   };
 }
 

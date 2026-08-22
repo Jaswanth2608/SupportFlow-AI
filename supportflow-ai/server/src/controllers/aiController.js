@@ -9,6 +9,7 @@
 import { investigateTicket, investigateWithGemini, investigateWithOllama } from '../services/ai/index.js';
 import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { buildActivity, systemActor } from '../utils/workflow.js';
 
 function resolveAiProvider() {
   const raw = (process.env.AI_PROVIDER || '').trim().toLowerCase();
@@ -177,9 +178,28 @@ export async function analyzeTicket(req, res, next) {
     };
 
     const { gemini: _geminiInternal, ollama: _ollamaInternal, ...persistableAnalysis } = flatAnalysis;
+    const statusBeforeAnalysis = ticket.status;
     await Ticket.findByIdAndUpdate(id, {
       $set: { ai_analysis: persistableAnalysis },
+      $push: {
+        activity: buildActivity({
+          type: 'ai_analysis_completed',
+          actor: systemActor(),
+          message: persistableAnalysis.recommendedAction
+            ? `AI analysis completed (recommended: ${persistableAnalysis.recommendedAction})`
+            : 'AI analysis completed',
+          metadata: {
+            recommendedAction: persistableAnalysis.recommendedAction || null,
+            provider: results.provider || null,
+          },
+        }),
+      },
     });
+
+    const afterAnalysis = await Ticket.findById(id).select('status').lean();
+    if (afterAnalysis && afterAnalysis.status !== statusBeforeAnalysis) {
+      await Ticket.findByIdAndUpdate(id, { $set: { status: statusBeforeAnalysis } });
+    }
 
     const updatedTicket = await Ticket.findById(id).lean();
 

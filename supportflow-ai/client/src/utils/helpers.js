@@ -4,6 +4,15 @@ export function cn(...inputs) {
   return clsx(inputs);
 }
 
+export function actorPayload(user) {
+  return {
+    actor_id: user?.id || '',
+    actor_name: user?.name || '',
+    actor_role: user?.role || 'customer',
+    actor_email: user?.email || '',
+  };
+}
+
 export function formatDate(date) {
   return new Date(date).toLocaleDateString('en-US', {
     month: 'short',
