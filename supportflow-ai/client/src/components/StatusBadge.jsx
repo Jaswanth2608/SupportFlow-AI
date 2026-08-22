@@ -12,7 +12,7 @@ export function StatusBadge({ status }) {
 
   return (
     <span className={cn(
-      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border',
+      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors duration-300',
       colorMap[status] || 'bg-surface-500/15 text-surface-400 border-surface-500/20'
     )}>
       <span className={cn(

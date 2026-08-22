@@ -2,13 +2,16 @@ export function errorHandler(err, req, res, _next) {
   console.error('Error:', err.message);
 
   const status = err.status || 500;
-  const message = err.message || 'Internal server error';
+  const isDev = process.env.NODE_ENV === 'development';
+  const message = status >= 500 && !err.status && !isDev
+    ? 'Internal server error'
+    : (err.message || 'Internal server error');
 
   res.status(status).json({
     error: {
       message,
       status,
-      ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
+      ...(isDev && { stack: err.stack }),
     },
   });
 }

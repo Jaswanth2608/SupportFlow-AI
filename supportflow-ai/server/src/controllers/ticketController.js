@@ -3,9 +3,13 @@
  */
 
 import Ticket from '../models/Ticket.js';
+import Feedback from '../models/Feedback.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { transformTicket } from '../utils/transform.js';
-import { buildActivity } from '../utils/workflow.js';
+import { buildActivity, isAgentRole } from '../utils/workflow.js';
+import { actorUserId } from '../utils/assignment.js';
+import { notifyNewTicket, safeNotify } from '../services/notifications.js';
+import { transformFeedback } from '../controllers/feedbackController.js';
 
 export async function getTickets(req, res, next) {
   try {
@@ -23,6 +27,10 @@ export async function getTickets(req, res, next) {
     const skip = (pageNumber - 1) * limitNumber;
 
     const filter = {};
+
+    if (!isAgentRole(req.user.role)) {
+      filter.customer_id = actorUserId(req.user);
+    }
 
     if (status) filter.status = status;
     if (category) filter.category = category;
@@ -66,7 +74,14 @@ export async function getTicketById(req, res, next) {
       throw new AppError('Ticket not found', 404);
     }
 
-    res.json(transformTicket(ticket));
+    if (!isAgentRole(req.user.role) && ticket.customer_id !== actorUserId(req.user)) {
+      throw new AppError('Ticket not found', 404);
+    }
+
+    const payload = transformTicket(ticket);
+    const feedback = await Feedback.findOne({ ticket_id: ticket._id.toString() }).lean();
+    payload.feedback = transformFeedback(feedback);
+    res.json(payload);
   } catch (err) {
     if (err.name === 'CastError') {
       return next(new AppError('Ticket not found', 404));
@@ -93,6 +108,10 @@ export async function createTicket(req, res, next) {
       description,
       category: category || 'general',
       priority: priority || 'medium',
+      status: 'open',
+      assigned_agent: null,
+      assigned_agent_name: '',
+      assigned_agent_email: '',
       customer_id,
       customer_name,
       customer_email,
@@ -110,6 +129,7 @@ export async function createTicket(req, res, next) {
       ],
     });
 
+    await safeNotify(() => notifyNewTicket(ticket, customer_id));
     res.status(201).json(transformTicket(ticket.toObject()));
   } catch (err) {
     next(err);
@@ -126,6 +146,10 @@ const PROTECTED_TICKET_FIELDS = [
   'resolution_note',
   'resolved_at',
   'closed_at',
+  'assigned_agent',
+  'assigned_agent_name',
+  'assigned_agent_email',
+  'customer_id',
 ];
 
 export async function updateTicket(req, res, next) {

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bot, Headset, User, ArrowRight, Loader2 } from 'lucide-react';
+import { Headset, User, ArrowRight, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import BrandMark from '../components/BrandMark';
 
 export default function ChooseRole() {
   const { user, completeRoleSelection } = useAuth();
@@ -37,11 +38,8 @@ export default function ChooseRole() {
         className="relative z-10 w-full max-w-md"
       >
         <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-2.5 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-accent flex items-center justify-center shadow-glow">
-              <Bot className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-bold text-white text-lg">SupportFlow AI</span>
+          <div className="inline-flex items-center mb-6">
+            <BrandMark size={40} wordmarkClassName="font-bold text-white text-lg" />
           </div>
           <h1 className="text-2xl font-bold text-white mb-2">Choose how you will use SupportFlow</h1>
           <p className="text-surface-400 text-sm">

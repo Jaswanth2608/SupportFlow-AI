@@ -9,6 +9,7 @@ import { useTicket } from '../../hooks/useTickets';
 import { useAuth } from '../../context/AuthContext';
 import { actorPayload, formatDateTime, capitalize } from '../../utils/helpers';
 import { api } from '../../services/api';
+import FeedbackCard from '../../components/FeedbackCard';
 
 export default function TicketDetails() {
   const { id } = useParams();
@@ -28,7 +29,7 @@ export default function TicketDetails() {
   const summary = ticket.ai_analysis?.summary || ticket.ai_summary;
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl mx-auto">
+    <div className="p-5 lg:p-6 max-w-5xl mx-auto">
       <PageHeader
         title={ticket.subject}
         subtitle={`Ticket #${ticket.id?.slice(0, 8)}`}
@@ -37,7 +38,7 @@ export default function TicketDetails() {
 
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card p-6">
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card p-5">
             <div className="flex items-center gap-3 mb-4">
               <StatusBadge status={ticket.status} />
               <PriorityBadge priority={ticket.priority} />
@@ -50,8 +51,8 @@ export default function TicketDetails() {
             </div>
           </motion.div>
 
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="card p-6">
-            <h3 className="font-semibold text-white mb-4">Conversation</h3>
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="card p-5">
+            <h3 className="font-semibold text-white mb-3 text-sm">Conversation</h3>
             <ConversationThread messages={ticket.messages} viewerRole="customer" />
             <MessageComposer
               disabled={ticket.status === 'closed'}
@@ -68,8 +69,10 @@ export default function TicketDetails() {
               <div className="flex justify-between items-center gap-3"><span className="text-surface-500">Status</span><StatusBadge status={ticket.status} /></div>
               <div className="flex justify-between"><span className="text-surface-500">Priority</span><PriorityBadge priority={ticket.priority} /></div>
               <div className="flex justify-between"><span className="text-surface-500">Category</span><span className="font-medium text-surface-200">{capitalize(ticket.category)}</span></div>
-              {ticket.assigned_agent_profile && (
+              {ticket.assigned_agent_profile ? (
                 <div className="flex justify-between"><span className="text-surface-500">Assigned to</span><span className="font-medium text-surface-200">{ticket.assigned_agent_profile.name}</span></div>
+              ) : (
+                <div className="flex justify-between"><span className="text-surface-500">Assigned to</span><span className="font-medium text-surface-400">Unassigned</span></div>
               )}
             </div>
           </motion.div>
@@ -86,6 +89,14 @@ export default function TicketDetails() {
                 <p className="text-xs text-surface-600 mt-2">Resolved {formatDateTime(ticket.resolved_at)}</p>
               )}
             </motion.div>
+          )}
+
+          {(ticket.status === 'resolved' || ticket.status === 'closed') && (
+            <FeedbackCard
+              ticketId={id}
+              existing={ticket.feedback}
+              onSubmitted={(feedback) => setTicket((current) => ({ ...current, feedback }))}
+            />
           )}
 
           {summary && (

@@ -10,7 +10,8 @@ const connectDB = async () => {
 
     console.log('✅ MongoDB connected successfully');
   } catch (error) {
-    console.error('❌ MongoDB connection failed:', error.message);
+    const safe = String(error.message || error).replace(/\/\/([^@/?#]+)@/g, '//***@');
+    console.error('❌ MongoDB connection failed:', safe);
     process.exit(1);
   }
 };

@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bot, Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import GoogleAuthButton from '../components/GoogleAuthButton';
 import { AuthLoadingScreen } from '../components/ProtectedRoute';
+import BrandMark from '../components/BrandMark';
 
 export default function Signup() {
   const [name, setName] = useState('');
@@ -61,17 +62,14 @@ export default function Signup() {
         className="relative z-10 w-full max-w-md"
       >
         <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center gap-2.5 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-accent flex items-center justify-center shadow-glow">
-              <Bot className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-bold text-white text-lg">SupportFlow AI</span>
+          <Link to="/" className="inline-flex items-center mb-6 hover:opacity-90 transition-opacity">
+            <BrandMark size={40} wordmarkClassName="font-bold text-white text-lg" />
           </Link>
           <h1 className="text-2xl font-bold text-white mb-2">Create your account</h1>
           <p className="text-surface-400 text-sm">Start using AI-powered support intelligence</p>
         </div>
 
-        <div className="card-glass p-8">
+        <div className="card-glass p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">

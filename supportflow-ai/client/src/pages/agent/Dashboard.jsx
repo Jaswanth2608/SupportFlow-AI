@@ -20,7 +20,7 @@ export default function AgentDashboard() {
   const recentTickets = tickets.slice(0, 8);
 
   return (
-    <div className="p-6 lg:p-8 space-y-8">
+    <div className="p-5 lg:p-6 space-y-5">
       {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -28,7 +28,7 @@ export default function AgentDashboard() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-2xl font-bold text-white mb-1">
+          <h1 className="text-xl font-bold text-white mb-0.5">
             Agent Command Center
           </h1>
           <p className="text-sm text-surface-400">
@@ -62,7 +62,7 @@ export default function AgentDashboard() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
-          className="card p-6"
+          className="card p-5"
         >
           <div className="flex items-center gap-2 mb-6">
             <Brain className="w-5 h-5 text-brand-400" />
@@ -98,7 +98,7 @@ export default function AgentDashboard() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
-          className="lg:col-span-2 card p-6"
+          className="lg:col-span-2 card p-5"
         >
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-white">Ticket Queue</h3>
@@ -126,7 +126,9 @@ export default function AgentDashboard() {
                     <p className="text-sm font-medium text-surface-200 truncate group-hover:text-white transition-colors">
                       {ticket.subject}
                     </p>
-                    <p className="text-xs text-surface-500 mt-0.5">{ticket.profiles?.name || 'Customer'}</p>
+                    <p className="text-xs text-surface-500 mt-0.5">
+                      {ticket.profiles?.name || 'Customer'} · {ticket.assigned_agent ? (ticket.assigned_agent_profile?.name || 'Assigned') : 'Unassigned'}
+                    </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <StatusBadge status={ticket.status} />

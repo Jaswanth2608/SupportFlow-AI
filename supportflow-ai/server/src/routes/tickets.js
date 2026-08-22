@@ -11,6 +11,7 @@ import {
   startWorking,
   updateTicketStatus,
 } from '../controllers/workflowController.js';
+import { submitFeedback, getTicketFeedback } from '../controllers/feedbackController.js';
 import { requireAgent, requireAuth } from '../middleware/auth.js';
 
 export const ticketRoutes = Router();
@@ -32,5 +33,8 @@ ticketRoutes.post('/:id/actions/close', requireAgent, closeTicket);
 ticketRoutes.post('/:id/actions/escalate', requireAgent, escalateTicket);
 ticketRoutes.post('/:id/actions/apply-recommendation', requireAgent, applyRecommendation);
 
-ticketRoutes.post('/:id/analyze', analyzeTicket);
+ticketRoutes.post('/:id/feedback', submitFeedback);
+ticketRoutes.get('/:id/feedback', getTicketFeedback);
+
+ticketRoutes.post('/:id/analyze', requireAgent, analyzeTicket);
 ticketRoutes.get('/:id/analysis', getAnalysis);

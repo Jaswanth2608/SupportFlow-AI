@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Menu, X, Zap } from 'lucide-react';
+import { Menu, X, Zap } from 'lucide-react';
+import BrandMark from '../BrandMark';
 
 const SECTIONS = [
   { href: '#workflow', label: 'How it works' },
+  { href: '#intelligence', label: 'Intelligence' },
+  { href: '#product', label: 'In action' },
   { href: '#features', label: 'Features' },
-  { href: '#capabilities', label: 'Roles' },
-  { href: '#technology', label: 'Technology' },
 ];
 
 export default function LandingNavbar() {
@@ -32,11 +33,8 @@ export default function LandingNavbar() {
       }`}
     >
       <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-        <a href="#top" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-500 to-accent flex items-center justify-center shadow-glow">
-            <Bot className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-bold text-white text-sm tracking-tight">SupportFlow AI</span>
+        <a href="#top" className="flex items-center gap-2.5 hover:opacity-90 transition-opacity">
+          <BrandMark size={32} wordmarkClassName="font-bold text-white text-sm tracking-tight" />
         </a>
 
         <div className="hidden lg:flex items-center gap-1">

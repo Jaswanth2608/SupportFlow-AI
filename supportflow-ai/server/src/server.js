@@ -9,35 +9,45 @@ import { authRoutes } from './routes/auth.js';
 import { ticketRoutes } from './routes/tickets.js';
 import { knowledgeRoutes } from './routes/knowledge.js';
 import { analyticsRoutes } from './routes/analytics.js';
+import { notificationRoutes } from './routes/notifications.js';
 
 import { authMiddleware } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const isProd = process.env.NODE_ENV === 'production';
 
-// ========================================
-// Middleware
-// ========================================
+if (isProd) {
+  app.set('trust proxy', 1);
+}
 
-const clientOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
-if (!clientOrigins.includes('http://localhost:5173')) {
-  clientOrigins.push('http://localhost:5173');
+function allowedClientOrigins() {
+  const fromEnv = (process.env.CLIENT_URL || '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (!isProd) {
+    for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
+      if (!fromEnv.includes(origin)) fromEnv.push(origin);
+    }
+    if (fromEnv.length === 0) {
+      fromEnv.push('http://localhost:5173');
+    }
+  }
+
+  return fromEnv;
 }
-if (!clientOrigins.includes('http://127.0.0.1:5173')) {
-  clientOrigins.push('http://127.0.0.1:5173');
-}
+
+const clientOrigins = allowedClientOrigins();
 
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || clientOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error(`CORS blocked for origin ${origin}`));
+      if (!origin) return callback(null, true);
+      if (clientOrigins.includes(origin)) return callback(null, true);
+      return callback(null, false);
     },
     credentials: true,
   })
@@ -77,6 +87,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/knowledge', knowledgeRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // ========================================
 // Error Handling
@@ -94,23 +105,23 @@ const startServer = async () => {
     if (!process.env.JWT_SECRET) {
       throw new Error('JWT_SECRET is not configured in .env');
     }
+    if (!process.env.MONGODB_URI) {
+      throw new Error('MONGODB_URI is not configured in .env');
+    }
+    if (isProd && clientOrigins.length === 0) {
+      throw new Error('CLIENT_URL must be set in production to your frontend origin (comma-separated if multiple)');
+    }
 
     // Connect to MongoDB first
     await connectDB();
 
-    // Start Express only after MongoDB connects
     app.listen(PORT, () => {
       console.log('');
       console.log('========================================');
       console.log('🚀 SupportFlow AI Server');
       console.log('========================================');
-      console.log(`📡 Server: http://localhost:${PORT}`);
-      console.log(`🔐 Auth: http://localhost:${PORT}/api/auth`);
-      console.log(`❤️  Health: http://localhost:${PORT}/api/health`);
-      console.log(`🎫 Tickets: http://localhost:${PORT}/api/tickets`);
-      console.log(`📚 Knowledge: http://localhost:${PORT}/api/knowledge`);
-      console.log(`📊 Analytics: http://localhost:${PORT}/api/analytics`);
-      console.log(`🗄️  Database: MongoDB`);
+      console.log(`📡 Port: ${PORT}`);
+      console.log(`🌐 CORS origins: ${clientOrigins.join(', ') || '(none)'}`);
       console.log(`🤖 AI_PROVIDER: ${process.env.AI_PROVIDER || '(unset)'}`);
       console.log('========================================');
       console.log('');

@@ -1,6 +1,6 @@
 /**
  * Shared LLM analysis parsing and validation.
- * Used by Gemini and Ollama agents. Behavior matches the original Gemini parser.
+ * Used by Gemini, Ollama, and Groq agents. Behavior matches the original Gemini parser.
  */
 
 export function parseAgentOutput(text, ticket) {

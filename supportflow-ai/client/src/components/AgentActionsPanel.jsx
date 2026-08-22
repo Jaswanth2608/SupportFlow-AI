@@ -8,6 +8,8 @@ export default function AgentActionsPanel({
   onResolve,
   onClose,
   onEscalate,
+  canAct = true,
+  unassigned = false,
 }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -28,19 +30,28 @@ export default function AgentActionsPanel({
   };
 
   return (
-    <div className="card p-6 space-y-4">
-      <h3 className="font-semibold text-white">Agent Actions</h3>
+    <div className="card p-5 space-y-4">
+      <h3 className="font-semibold text-white text-sm">Agent Actions</h3>
       {error && <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2 text-sm text-red-300">{error}</div>}
 
-      <div className="grid sm:grid-cols-2 gap-2">
+      {unassigned && (
         <button
           disabled={closed || busy}
           onClick={() => run('start', onStart)}
-          className="btn-secondary justify-start text-sm"
+          className="btn-primary text-sm w-full justify-center"
         >
-          {busy === 'start' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 text-amber-400" />}
+          {busy === 'start' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
           Start Working
         </button>
+      )}
+
+      {!canAct && !unassigned && (
+        <p className="text-sm text-surface-500">Only the assigned agent can change this ticket’s workflow.</p>
+      )}
+
+      {canAct && (
+      <>
+      <div className="grid sm:grid-cols-2 gap-2">
         <button
           disabled={closed || busy}
           onClick={() => run('escalate', onEscalate)}
@@ -100,6 +111,8 @@ export default function AgentActionsPanel({
           </button>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

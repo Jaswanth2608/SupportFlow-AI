@@ -1,7 +1,11 @@
-const BASE_URL = import.meta.env.VITE_API_URL || '/api';
+function apiBase() {
+  const raw = String(import.meta.env.VITE_API_URL || '/api').trim();
+  return raw.replace(/\/+$/, '') || '/api';
+}
 
 async function request(endpoint, options = {}) {
-  const url = `${BASE_URL}${endpoint}`;
+  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${apiBase()}${path}`;
   const { headers: extraHeaders, ...rest } = options;
   const config = {
     credentials: 'include',
@@ -43,6 +47,13 @@ export const api = {
     close: (id, data) => request(`/tickets/${id}/actions/close`, { method: 'POST', body: JSON.stringify(data) }),
     escalate: (id, data) => request(`/tickets/${id}/actions/escalate`, { method: 'POST', body: JSON.stringify(data) }),
     applyRecommendation: (id, data) => request(`/tickets/${id}/actions/apply-recommendation`, { method: 'POST', body: JSON.stringify(data) }),
+    submitFeedback: (id, data) => request(`/tickets/${id}/feedback`, { method: 'POST', body: JSON.stringify(data) }),
+  },
+  notifications: {
+    list: (params = {}) => request(`/notifications?${new URLSearchParams(params)}`),
+    markRead: (id) => request(`/notifications/${id}/read`, { method: 'PATCH' }),
+    markAllRead: () => request('/notifications/read-all', { method: 'PATCH' }),
+    remove: (id) => request(`/notifications/${id}`, { method: 'DELETE' }),
   },
   knowledge: {
     list: (params) => request(`/knowledge?${new URLSearchParams(params)}`),

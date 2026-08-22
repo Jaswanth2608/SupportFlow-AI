@@ -14,6 +14,7 @@ import RecommendedActionCard from '../../components/RecommendedActionCard';
 import { useTicket } from '../../hooks/useTickets';
 import { useAuth } from '../../context/AuthContext';
 import { actorPayload, formatDateTime, capitalize } from '../../utils/helpers';
+import { ticketAssignment } from '../../utils/assignment';
 import { TICKET_STATUSES } from '../../utils/constants';
 import { api } from '../../services/api';
 
@@ -76,8 +77,12 @@ export default function AgentTicketDetails() {
     level: ticket.ai_analysis?.escalation?.escalationLevel,
   };
 
+  const assignment = ticketAssignment(ticket, user?.id);
+  const canAct = assignment.state === 'mine';
+  const unassigned = assignment.state === 'unassigned';
+
   return (
-    <div className="p-6 lg:p-8 max-w-7xl mx-auto">
+    <div className="p-5 lg:p-6 max-w-7xl mx-auto">
       <PageHeader
         title={ticket.subject}
         subtitle={`Ticket #${ticket.id?.slice(0, 8)}`}
@@ -86,7 +91,7 @@ export default function AgentTicketDetails() {
 
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card p-6">
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card p-5">
             <div className="flex items-center gap-3 mb-4">
               <StatusBadge status={ticket.status} />
               <PriorityBadge priority={ticket.priority} />
@@ -97,9 +102,7 @@ export default function AgentTicketDetails() {
               <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {formatDateTime(ticket.created_at)}</span>
               <span className="flex items-center gap-1.5"><Tag className="w-3.5 h-3.5" /> {capitalize(ticket.category)}</span>
               <span className="flex items-center gap-1.5"><User className="w-3.5 h-3.5" /> {ticket.profiles?.name || 'Unknown customer'}</span>
-              {ticket.assigned_agent_profile && (
-                <span className="flex items-center gap-1.5"><Bot className="w-3.5 h-3.5" /> Assigned: {ticket.assigned_agent_profile.name}</span>
-              )}
+              <span className="flex items-center gap-1.5"><Bot className="w-3.5 h-3.5" /> {assignment.label}</span>
             </div>
           </motion.div>
 
@@ -109,7 +112,7 @@ export default function AgentTicketDetails() {
             </div>
           )}
 
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="intel-shell">
             <AIAnalysisPanel
               analysis={ticket.ai_analysis}
               confidence={ticket.ai_confidence}
@@ -117,17 +120,23 @@ export default function AgentTicketDetails() {
               resolution={ticket.ai_resolution}
               onAnalyze={handleAnalyze}
               loading={analyzing}
+              error={analysisError}
+              canAnalyze={canAct}
             />
           </motion.div>
 
+          {canAct && (
           <RecommendedActionCard
             analysis={ticket.ai_analysis}
             onApply={(payload) => api.tickets.applyRecommendation(id, { ...actor, ...payload }).then(applyTicket)}
             onEscalate={() => setEscalateOpen(true)}
           />
+          )}
 
           <AgentActionsPanel
             status={ticket.status}
+            canAct={canAct}
+            unassigned={unassigned}
             onStart={() => api.tickets.startWorking(id, actor).then(applyTicket)}
             onRequestInfo={(message) => api.tickets.requestInfo(id, { ...actor, content: message }).then(applyTicket)}
             onResolve={(note) => api.tickets.resolve(id, { ...actor, resolution_note: note }).then(applyTicket)}
@@ -135,12 +144,12 @@ export default function AgentTicketDetails() {
             onEscalate={() => setEscalateOpen(true)}
           />
 
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card p-6">
-            <h3 className="font-semibold text-white mb-4">Conversation</h3>
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="card p-5">
+            <h3 className="font-semibold text-white mb-3 text-sm">Conversation</h3>
             <ConversationThread messages={ticket.messages} viewerRole="agent" />
             <MessageComposer
-              disabled={ticket.status === 'closed'}
-              placeholder="Reply to the customer..."
+              disabled={ticket.status === 'closed' || !canAct}
+              placeholder={canAct ? 'Reply to the customer...' : 'Only the assigned agent can reply'}
               onSend={(content) => api.tickets.sendMessage(id, { ...actor, content }).then(applyTicket)}
             />
           </motion.div>
@@ -155,6 +164,7 @@ export default function AgentTicketDetails() {
             <select
               value={ticket.status}
               onChange={(e) => handleStatusChange(e.target.value)}
+              disabled={!canAct}
               className="input text-sm"
             >
               {Object.values(TICKET_STATUSES).map((s) => (

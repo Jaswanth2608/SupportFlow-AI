@@ -18,8 +18,12 @@
   body {
     @apply bg-surface-950 text-surface-100 font-sans overflow-x-hidden;
     background-image:
-      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(92, 124, 250, 0.08), transparent),
-      radial-gradient(ellipse 60% 40% at 80% 60%, rgba(124, 92, 252, 0.04), transparent);
+      radial-gradient(ellipse 70% 45% at 50% -18%, rgba(92, 124, 250, 0.09), transparent),
+      radial-gradient(ellipse 50% 35% at 88% 70%, rgba(124, 92, 252, 0.05), transparent);
+  }
+
+  h1, h2, h3 {
+    font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
   }
 
   ::selection {
@@ -45,10 +49,10 @@
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 px-5 py-2.5
       bg-brand-600 text-white font-medium rounded-xl
-      hover:bg-brand-500 active:bg-brand-700
+      hover:bg-brand-500 active:bg-brand-700 active:scale-[0.98]
       transition-all duration-200 ease-out
       focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:ring-offset-2 focus:ring-offset-surface-950
-      shadow-lg shadow-brand-600/20 hover:shadow-brand-500/30 hover:-translate-y-0.5;
+      shadow-lg shadow-brand-600/20 hover:shadow-brand-500/40 hover:-translate-y-0.5;
   }
 
   .btn-secondary {
@@ -56,7 +60,7 @@
       bg-surface-800/80 text-surface-200 font-medium rounded-xl
       border border-surface-700/50
       hover:bg-surface-700/80 hover:border-surface-600
-      active:bg-surface-800
+      active:bg-surface-800 active:scale-[0.98]
       transition-all duration-200 ease-out
       focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:ring-offset-2 focus:ring-offset-surface-950
       hover:-translate-y-0.5;
@@ -81,8 +85,8 @@
 
   /* ── Cards ────────────────────────────────────────────────── */
   .card {
-    @apply bg-surface-900/60 backdrop-blur-xl rounded-2xl
-      border border-surface-800/60
+    @apply bg-surface-900/70 backdrop-blur-xl rounded-xl
+      border border-surface-800/70
       shadow-card
       transition-all duration-300 ease-out;
   }
@@ -96,9 +100,17 @@
   }
 
   .card-glass {
-    @apply bg-surface-900/40 backdrop-blur-2xl rounded-2xl
-      border border-white/5
+    @apply bg-surface-900/50 backdrop-blur-xl rounded-xl
+      border border-white/10
       shadow-elevated;
+  }
+
+  .app-shell {
+    @apply bg-surface-950/90 border-b border-white/5;
+  }
+
+  .intel-shell {
+    @apply rounded-xl border border-brand-500/20 bg-gradient-to-b from-brand-600/10 via-surface-900/80 to-surface-900/50 p-4 md:p-5;
   }
 
   /* ── Inputs ───────────────────────────────────────────────── */
@@ -171,7 +183,7 @@
 
   /* ── Metric cards ─────────────────────────────────────────── */
   .metric-card {
-    @apply card p-5 relative overflow-hidden;
+    @apply card p-4 relative overflow-hidden;
   }
 
   .metric-card::before {
@@ -250,6 +262,15 @@
   transform-style: preserve-3d;
 }
 
+@keyframes hero-label-breathe {
+  0%, 100% { opacity: 0.58; }
+  50% { opacity: 0.9; }
+}
+
+.hero-orbit-label {
+  animation: hero-label-breathe 4.4s ease-in-out infinite;
+}
+
 /* ── Reduced motion ─────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -260,5 +281,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .preserve-3d {
+    transform: none !important;
   }
 }

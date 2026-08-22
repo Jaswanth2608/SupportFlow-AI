@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bot, Tag, AlertTriangle, Search,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge, PriorityBadge } from './StatusBadge';
 import { capitalize } from '../utils/helpers';
+import InvestigationSequence from './InvestigationSequence';
 
 export default function AIAnalysisPanel({
   analysis,
@@ -16,14 +17,33 @@ export default function AIAnalysisPanel({
   onAnalyze,
   loading = false,
   compact = false,
+  error = null,
+  canAnalyze = true,
 }) {
   const [expandedSections, setExpandedSections] = useState({});
+  const [holdSequence, setHoldSequence] = useState(false);
 
   const toggleSection = (key) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const hasAnalysis = analysis && analysis.implemented;
+
+  useEffect(() => {
+    if (loading) {
+      setHoldSequence(false);
+      return undefined;
+    }
+    if (hasAnalysis) {
+      setHoldSequence(true);
+      const t = setTimeout(() => setHoldSequence(false), 650);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [loading, hasAnalysis]);
+
+  const showSequence = loading || holdSequence;
+  const showFailure = !loading && !holdSequence && Boolean(error) && !hasAnalysis;
 
   return (
     <div className="space-y-3">
@@ -41,74 +61,115 @@ export default function AIAnalysisPanel({
             </span>
           )}
         </div>
+        {canAnalyze && (
         <button
+          type="button"
           onClick={onAnalyze}
           disabled={loading}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl
-            bg-brand-600/90 text-white hover:bg-brand-500
+            bg-brand-600 text-white hover:bg-brand-500
             disabled:opacity-50 disabled:cursor-not-allowed
-            transition-all duration-200 shadow-lg shadow-brand-600/20
-            hover:shadow-brand-500/30 hover:-translate-y-0.5"
+            transition-all duration-200 shadow-lg shadow-brand-600/20 shrink-0"
         >
           {loading ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
-            <RefreshCw className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5" />
           )}
-          {hasAnalysis ? 'Re-analyze' : 'Analyze'}
+          {hasAnalysis ? 'Re-analyze with AI' : 'Analyze with AI'}
         </button>
+        )}
       </div>
 
-      {/* Empty state */}
-      {!hasAnalysis && !loading && (
-        <div className="rounded-2xl border border-dashed border-surface-700 bg-surface-900/40 p-8 text-center">
-          <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-surface-800/60 border border-surface-700/50 flex items-center justify-center">
-            <Bot className="w-6 h-6 text-surface-500" />
-          </div>
-          <p className="text-sm text-surface-400 mb-1">No analysis yet</p>
-          <p className="text-xs text-surface-500">Click "Analyze" to run the AI investigation pipeline</p>
+      {!hasAnalysis && !loading && !showFailure && (
+        <div className="rounded-2xl border border-dashed border-brand-500/25 bg-surface-900/40 p-6 text-center">
+          <motion.div
+            animate={{ y: [0, -4, 0] }}
+            transition={{ duration: 3.5, repeat: Infinity, ease: 'easeInOut' }}
+            className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-brand-500/10 border border-brand-500/20 flex items-center justify-center"
+          >
+            <Bot className="w-6 h-6 text-brand-400" />
+          </motion.div>
+          <p className="text-sm text-surface-300 mb-1">No analysis yet</p>
+          {canAnalyze ? (
+            <>
+              <p className="text-xs text-surface-500 mb-4">Run an investigation without changing ticket status.</p>
+              <button
+                type="button"
+                onClick={onAnalyze}
+                disabled={loading}
+                className="btn-primary text-sm mx-auto"
+              >
+                <Sparkles className="w-4 h-4" />
+                Analyze with AI
+              </button>
+            </>
+          ) : (
+            <p className="text-xs text-surface-500">Start working on this ticket to run AI analysis.</p>
+          )}
         </div>
       )}
 
-      {/* Loading state */}
-      {loading && (
-        <div className="rounded-2xl border border-brand-500/20 bg-brand-500/5 p-6 text-center">
-          <div className="relative w-12 h-12 mx-auto mb-3">
-            <div className="absolute inset-0 rounded-2xl bg-brand-500/20 animate-ping" />
-            <div className="relative w-12 h-12 rounded-2xl bg-brand-500/10 border border-brand-500/20 flex items-center justify-center">
-              <Loader2 className="w-6 h-6 text-brand-400 animate-spin" />
-            </div>
-          </div>
-          <p className="text-sm font-medium text-brand-300 mb-1">Running AI Investigation</p>
-          <p className="text-xs text-brand-400/60">Analyzing → Knowledge → History → Decision</p>
+      {showSequence && (
+        <InvestigationSequence
+          loading={loading}
+          success={hasAnalysis && !loading}
+          failed={false}
+        />
+      )}
+
+      {showFailure && (
+        <div className="space-y-3">
+          <InvestigationSequence loading={false} success={false} failed />
+          {canAnalyze && (
+            <button type="button" onClick={onAnalyze} className="btn-secondary text-sm">
+              <RefreshCw className="w-4 h-4" />
+              Retry Analyze with AI
+            </button>
+          )}
         </div>
       )}
 
-      {/* Analysis results */}
-      {hasAnalysis && (
+      {hasAnalysis && !showSequence && (
         <div className="space-y-3">
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-2xl border border-brand-500/20 bg-gradient-to-br from-brand-600/10 via-surface-900/80 to-surface-900/40 p-4"
+            className="rounded-2xl border border-brand-500/25 bg-gradient-to-br from-brand-600/15 via-surface-900/70 to-surface-950/40 p-4"
           >
             <div className="flex items-start gap-4">
               <ConfidenceRing confidence={confidence ?? analysis.overallConfidence} />
-              <div className="min-w-0 flex-1">
+              <motion.div
+                className="min-w-0 flex-1"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.12 }}
+              >
                 <p className="text-[10px] uppercase tracking-wider text-brand-400 font-medium mb-1">Investigation result</p>
                 <p className="text-sm text-white font-medium leading-relaxed">{analysis.summary}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <span className="badge-info">{capitalize(analysis.detectedCategory)}</span>
-                  <PriorityBadge priority={analysis.detectedPriority} />
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${
-                    analysis.sentiment?.label === 'negative' ? 'text-red-400 border-red-500/20 bg-red-500/10' :
-                    analysis.sentiment?.label === 'positive' ? 'text-emerald-400 border-emerald-500/20 bg-emerald-500/10' :
-                    'text-surface-300 border-surface-600/40 bg-surface-800/60'
-                  }`}>
-                    {capitalize(analysis.sentiment?.label || 'neutral')}
-                  </span>
+                  {['category', 'priority', 'sentiment'].map((key, i) => (
+                    <motion.span
+                      key={key}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.18 + i * 0.08 }}
+                    >
+                      {key === 'category' && <span className="badge-info">{capitalize(analysis.detectedCategory)}</span>}
+                      {key === 'priority' && <PriorityBadge priority={analysis.detectedPriority} />}
+                      {key === 'sentiment' && (
+                        <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${
+                          analysis.sentiment?.label === 'negative' ? 'text-red-400 border-red-500/20 bg-red-500/10' :
+                          analysis.sentiment?.label === 'positive' ? 'text-emerald-400 border-emerald-500/20 bg-emerald-500/10' :
+                          'text-surface-300 border-surface-600/40 bg-surface-800/60'
+                        }`}>
+                          {capitalize(analysis.sentiment?.label || 'neutral')}
+                        </span>
+                      )}
+                    </motion.span>
+                  ))}
                 </div>
-              </div>
+              </motion.div>
             </div>
           </motion.div>
 
@@ -300,15 +361,17 @@ function ConfidenceRing({ confidence }) {
     <div className="relative w-20 h-20 shrink-0">
       <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
         <circle cx="40" cy="40" r={radius} fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="4" />
-        <circle
+        <motion.circle
           cx="40" cy="40" r={radius} fill="none" stroke={color} strokeWidth="4"
-          strokeDasharray={circumference} strokeDashoffset={offset}
+          strokeDasharray={circumference}
           strokeLinecap="round"
-          className="transition-all duration-1000 ease-out"
+          initial={{ strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset: offset }}
+          transition={{ duration: 1.05, ease: [0.16, 1, 0.3, 1] }}
         />
       </svg>
       <div className="absolute inset-0 flex items-center justify-center">
-        <span className="text-lg font-bold text-white">{pct}%</span>
+        <span className="text-lg font-bold text-white tabular-nums">{pct}%</span>
       </div>
     </div>
   );

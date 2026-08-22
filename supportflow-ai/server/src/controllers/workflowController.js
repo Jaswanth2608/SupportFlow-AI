@@ -10,6 +10,18 @@ import {
   actorFromUser,
   requireAgentUser,
 } from '../utils/workflow.js';
+import {
+  assignedAgentId,
+  assertAssignedOwner,
+  unassignedClaimFilter,
+} from '../utils/assignment.js';
+import {
+  notifyAgentStarted,
+  notifyInfoRequested,
+  notifyStatusChanged,
+  notifyTicketResolved,
+  safeNotify,
+} from '../services/notifications.js';
 
 async function loadTicket(id) {
   const ticket = await Ticket.findById(id);
@@ -52,6 +64,7 @@ export async function updateTicketStatus(req, res, next) {
   try {
     const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
+    assertAssignedOwner(ticket, req.user);
     const toStatus = req.body.status;
     const fromStatus = changeStatus(ticket, toStatus);
     if (fromStatus !== toStatus) {
@@ -64,6 +77,13 @@ export async function updateTicketStatus(req, res, next) {
       });
     }
     await ticket.save();
+    if (fromStatus !== toStatus) {
+      if (toStatus === 'resolved') {
+        await safeNotify(() => notifyTicketResolved(ticket));
+      } else {
+        await safeNotify(() => notifyStatusChanged(ticket, fromStatus, toStatus));
+      }
+    }
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -81,6 +101,12 @@ export async function addTicketMessage(req, res, next) {
     const ticket = await loadTicket(req.params.id);
     if (ticket.status === 'closed') {
       throw new AppError('Cannot reply to a closed ticket', 400);
+    }
+
+    if (isAgentRole(actor.role)) {
+      assertAssignedOwner(ticket, req.user);
+    } else if (ticket.customer_id !== actor.id) {
+      throw new AppError('You can only reply to your own tickets', 403);
     }
 
     ticket.messages.push({
@@ -107,23 +133,67 @@ export async function addTicketMessage(req, res, next) {
 export async function startWorking(req, res, next) {
   try {
     const actor = requireAgentUser(req.user);
-    const ticket = await loadTicket(req.params.id);
-    const fromStatus = ticket.status;
-    if (fromStatus !== 'in_progress') {
-      changeStatus(ticket, 'in_progress');
+    if (actor.role !== 'agent' && actor.role !== 'admin') {
+      throw new AppError('Agent role required for this action', 403);
     }
-    ticket.assigned_agent = actor.id || ticket.assigned_agent;
-    ticket.assigned_agent_name = actor.name || ticket.assigned_agent_name;
-    ticket.assigned_agent_email = actor.email || ticket.assigned_agent_email;
-    pushActivity(ticket, {
+
+    const ticket = await loadTicket(req.params.id);
+    if (ticket.status === 'closed') {
+      throw new AppError('Cannot start work on a closed ticket', 400);
+    }
+
+    const assigned = assignedAgentId(ticket);
+    if (assigned && assigned !== actor.id) {
+      throw new AppError('This ticket is assigned to another agent.', 403);
+    }
+
+    if (assigned === actor.id) {
+      if (ticket.status === 'open') {
+        const fromStatus = changeStatus(ticket, 'in_progress');
+        pushActivity(ticket, {
+          type: 'work_started',
+          actor,
+          from_status: fromStatus,
+          to_status: ticket.status,
+          message: `${actor.name || 'Agent'} continued working on this ticket`,
+        });
+        await ticket.save();
+        await safeNotify(() => notifyAgentStarted(ticket));
+      }
+      return jsonTicket(res, ticket);
+    }
+
+    const activity = buildActivity({
       type: 'work_started',
       actor,
-      from_status: fromStatus,
-      to_status: ticket.status,
+      from_status: ticket.status,
+      to_status: 'in_progress',
       message: `${actor.name || 'Agent'} started working on this ticket`,
     });
-    await ticket.save();
-    jsonTicket(res, ticket);
+
+    const claimed = await Ticket.findOneAndUpdate(
+      {
+        _id: ticket._id,
+        status: { $ne: 'closed' },
+        ...unassignedClaimFilter(ticket),
+      },
+      {
+        $set: {
+          assigned_agent: actor.id,
+          assigned_agent_name: actor.name || '',
+          assigned_agent_email: actor.email || '',
+          status: 'in_progress',
+        },
+        $push: { activity },
+      },
+      { new: true }
+    );
+
+    if (!claimed) {
+      throw new AppError('This ticket is assigned to another agent.', 403);
+    }
+    await safeNotify(() => notifyAgentStarted(claimed));
+    jsonTicket(res, claimed);
   } catch (err) {
     handleCast(err, next);
   }
@@ -133,6 +203,7 @@ export async function requestInformation(req, res, next) {
   try {
     const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
+    assertAssignedOwner(ticket, req.user);
     if (ticket.status === 'closed') {
       throw new AppError('Cannot request information on a closed ticket', 400);
     }
@@ -166,6 +237,7 @@ export async function requestInformation(req, res, next) {
     });
 
     await ticket.save();
+    await safeNotify(() => notifyInfoRequested(ticket));
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -176,6 +248,7 @@ export async function resolveTicket(req, res, next) {
   try {
     const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
+    assertAssignedOwner(ticket, req.user);
     const note = String(req.body.resolution_note || req.body.note || '').trim();
     if (!note) {
       throw new AppError('resolution_note is required', 400);
@@ -192,6 +265,7 @@ export async function resolveTicket(req, res, next) {
       message: note,
     });
     await ticket.save();
+    await safeNotify(() => notifyTicketResolved(ticket));
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -202,6 +276,7 @@ export async function closeTicket(req, res, next) {
   try {
     const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
+    assertAssignedOwner(ticket, req.user);
     const fromStatus = ticket.status;
     changeStatus(ticket, 'closed');
     ticket.closed_at = new Date();
@@ -213,6 +288,7 @@ export async function closeTicket(req, res, next) {
       message: req.body.message || 'Ticket closed',
     });
     await ticket.save();
+    await safeNotify(() => notifyStatusChanged(ticket, fromStatus, ticket.status));
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -235,6 +311,7 @@ export async function escalateTicket(req, res, next) {
     }
 
     const ticket = await loadTicket(req.params.id);
+    assertAssignedOwner(ticket, req.user);
     if (ticket.status === 'closed') {
       throw new AppError('Cannot escalate a closed ticket', 400);
     }
@@ -258,6 +335,7 @@ export async function escalateTicket(req, res, next) {
       metadata: { team, level: ticket.escalation.level },
     });
     await ticket.save();
+    await safeNotify(() => notifyStatusChanged(ticket, fromStatus, ticket.status));
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -268,6 +346,7 @@ export async function applyRecommendation(req, res, next) {
   try {
     const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
+    assertAssignedOwner(ticket, req.user);
     const analysis = ticket.ai_analysis;
     if (!analysis || analysis.implemented !== true) {
       throw new AppError('No AI analysis is available to apply', 400);
@@ -347,8 +426,6 @@ export async function applyRecommendation(req, res, next) {
       if (ticket.status === 'open') {
         changeStatus(ticket, 'in_progress');
       }
-      ticket.assigned_agent = actor.id || ticket.assigned_agent;
-      ticket.assigned_agent_name = actor.name || ticket.assigned_agent_name;
     }
 
     pushActivity(ticket, {
@@ -365,6 +442,13 @@ export async function applyRecommendation(req, res, next) {
     });
 
     await ticket.save();
+    if (action === 'RESOLVE') {
+      await safeNotify(() => notifyTicketResolved(ticket));
+    } else if (action === 'REQUEST_INFO') {
+      await safeNotify(() => notifyInfoRequested(ticket));
+    } else {
+      await safeNotify(() => notifyStatusChanged(ticket, fromStatus, ticket.status));
+    }
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);

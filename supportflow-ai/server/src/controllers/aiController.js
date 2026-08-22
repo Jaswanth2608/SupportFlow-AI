@@ -6,19 +6,17 @@
  * GET  /api/tickets/:id/analysis — retrieves stored analysis results
  */
 
-import { investigateTicket, investigateWithGemini, investigateWithOllama } from '../services/ai/index.js';
+import {
+  investigateTicket,
+  investigateWithGemini,
+  investigateWithOllama,
+  investigateWithGroq,
+  resolveAiProvider,
+} from '../services/ai/index.js';
 import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { buildActivity, systemActor } from '../utils/workflow.js';
-
-function resolveAiProvider() {
-  const raw = (process.env.AI_PROVIDER || '').trim().toLowerCase();
-  if (raw === 'ollama' || raw === 'gemini') return raw;
-  if (!raw) {
-    return process.env.GEMINI_API_KEY ? 'gemini' : 'rules';
-  }
-  throw new Error(`Unknown AI_PROVIDER "${process.env.AI_PROVIDER}". Use gemini or ollama.`);
-}
+import { assertAssignedOwner } from '../utils/assignment.js';
 
 function mapLlmResult(llmResult, providerLabel) {
   return {
@@ -64,6 +62,13 @@ function mapLlmResult(llmResult, providerLabel) {
       decision: llmResult.decision,
       model: llmResult.model,
     } : undefined,
+    groqMeta: providerLabel === 'groq' ? {
+      toolsUsed: llmResult.toolsUsed,
+      agentState: llmResult.agentState,
+      intent: llmResult.intent,
+      decision: llmResult.decision,
+      model: llmResult.model,
+    } : undefined,
   };
 }
 
@@ -72,6 +77,7 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
   const previousAnalysis = ticket.ai_analysis;
   const hasPrevious = previousAnalysis && previousAnalysis.implemented === true;
   const { transformTicket } = await import('../utils/transform.js');
+  const publicMessage = 'AI service is temporarily busy. Please try again in a moment.';
 
   if (hasPrevious) {
     console.log(`[AI] Preserving previous analysis for ticket ${ticket._id}`);
@@ -80,7 +86,7 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
     return res.status(200).json({
       success: false,
       error: 'AI re-analysis failed',
-      message: err.message,
+      message: publicMessage,
       previousAnalysis: true,
       analysis: previousAnalysis,
       ticket: prevTicket,
@@ -90,7 +96,7 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
   return res.status(200).json({
     success: false,
     error: 'AI analysis failed',
-    message: err.message,
+    message: publicMessage,
     analysis: null,
     ticket: transformTicket(ticket),
   });
@@ -110,6 +116,7 @@ export async function analyzeTicket(req, res, next) {
     if (!ticket) {
       throw new AppError('Ticket not found', 404);
     }
+    assertAssignedOwner(ticket, req.user);
 
     let provider;
     try {
@@ -119,7 +126,7 @@ export async function analyzeTicket(req, res, next) {
     }
 
     let results;
-    if (provider === 'gemini' || provider === 'ollama') {
+    if (provider === 'gemini' || provider === 'ollama' || provider === 'groq') {
       if (provider === 'gemini' && !process.env.GEMINI_API_KEY) {
         return respondWithProviderFailure(
           res,
@@ -128,8 +135,28 @@ export async function analyzeTicket(req, res, next) {
           'Gemini unavailable'
         );
       }
+      if (provider === 'groq' && !(process.env.GROQ_API_KEY || '').trim()) {
+        return respondWithProviderFailure(
+          res,
+          ticket,
+          new Error('GROQ_API_KEY is not configured'),
+          'Groq unavailable'
+        );
+      }
+      if (provider === 'groq' && !(process.env.GROQ_MODEL || '').trim()) {
+        return respondWithProviderFailure(
+          res,
+          ticket,
+          new Error('GROQ_MODEL is not configured'),
+          'Groq unavailable'
+        );
+      }
 
-      const investigateFn = provider === 'gemini' ? investigateWithGemini : investigateWithOllama;
+      const investigateFn = {
+        gemini: investigateWithGemini,
+        ollama: investigateWithOllama,
+        groq: investigateWithGroq,
+      }[provider];
       console.log(`[AI] Using ${provider} agent for ticket ${id}`);
       try {
         const llmResult = await investigateFn(id);
@@ -175,9 +202,10 @@ export async function analyzeTicket(req, res, next) {
       actionResult: results.result?.type !== 'escalation' ? results.result : null,
       ...(results.geminiMeta ? { gemini: results.geminiMeta } : {}),
       ...(results.ollamaMeta ? { ollama: results.ollamaMeta } : {}),
+      ...(results.groqMeta ? { groq: results.groqMeta } : {}),
     };
 
-    const { gemini: _geminiInternal, ollama: _ollamaInternal, ...persistableAnalysis } = flatAnalysis;
+    const { gemini: _geminiInternal, ollama: _ollamaInternal, groq: _groqInternal, ...persistableAnalysis } = flatAnalysis;
     const statusBeforeAnalysis = ticket.status;
     await Ticket.findByIdAndUpdate(id, {
       $set: { ai_analysis: persistableAnalysis },

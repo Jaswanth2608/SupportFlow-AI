@@ -35,8 +35,8 @@ export default function ActivityTimeline({ activity = [], createdAt }) {
   const empty = items.length === 0;
 
   return (
-    <div className="card p-6">
-      <h3 className="font-semibold text-white mb-4">Activity Timeline</h3>
+    <div className="card p-5">
+      <h3 className="font-semibold text-white text-sm mb-3">Activity Timeline</h3>
       {empty ? (
         <div className="space-y-3">
           <TimelineRow

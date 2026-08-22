@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { cn } from '../utils/helpers';
+import { useTilt } from '../hooks/useTilt';
 
 export default function MetricCard({
   icon: Icon,
@@ -28,17 +30,25 @@ export default function MetricCard({
     cyan: 'bg-cyan-500/10 border-cyan-500/20',
   };
 
+  const tilt = useTilt({ maxTilt: 5, perspective: 900, scale: 1.02 });
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      ref={tilt.ref}
+      style={tilt.style}
+      onMouseMove={tilt.onMouseMove}
+      onMouseLeave={tilt.onMouseLeave}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay, ease: [0.4, 0, 0.2, 1] }}
-      className="metric-card group hover:-translate-y-0.5 hover:border-surface-700/70"
+      transition={{ duration: 0.45, delay, ease: [0.4, 0, 0.2, 1] }}
+      className="metric-card group hover:border-surface-700/70"
     >
       <div className="flex items-start justify-between">
         <div className="flex-1">
           <p className="text-xs font-medium text-surface-400 uppercase tracking-wider mb-2">{label}</p>
-          <p className="text-3xl font-bold text-white tracking-tight">{value}</p>
+          <p className="text-2xl font-bold text-white tracking-tight tabular-nums">
+            <CountUp value={value} delay={delay} />
+          </p>
           {change !== undefined && (
             <div className="flex items-center gap-1 mt-2">
               <span className={cn(
@@ -52,7 +62,7 @@ export default function MetricCard({
         </div>
         {Icon && (
           <div className={cn(
-            'p-2.5 rounded-xl border transition-all duration-300',
+            'p-2.5 rounded-xl border transition-all duration-300 group-hover:scale-105',
             iconBg[color] || iconBg.brand
           )}>
             <Icon className={cn('w-5 h-5', colorMap[color]?.split(' ').pop() || 'text-brand-400')} />
@@ -61,4 +71,47 @@ export default function MetricCard({
       </div>
     </motion.div>
   );
+}
+
+function CountUp({ value, delay }) {
+  const plain = typeof value === 'number' || (typeof value === 'string' && /^-?\d+(\.\d+)?%?$/.test(value.trim()));
+  const numeric = plain
+    ? (typeof value === 'number' ? value : Number(String(value).replace('%', '')))
+    : NaN;
+  const suffix = typeof value === 'string' && value.trim().endsWith('%') ? '%' : '';
+  const decimals = Number.isFinite(numeric) && String(numeric).includes('.')
+    ? String(numeric).split('.')[1].length
+    : 0;
+  const [shown, setShown] = useState(Number.isFinite(numeric) ? 0 : value);
+
+  useEffect(() => {
+    if (!Number.isFinite(numeric)) {
+      setShown(value);
+      return undefined;
+    }
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      setShown(numeric);
+      return undefined;
+    }
+    let frame;
+    const start = performance.now() + delay * 1000;
+    const duration = 700;
+    const tick = (now) => {
+      if (now < start) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      const next = numeric * eased;
+      setShown(decimals ? Number(next.toFixed(decimals)) : Math.round(next));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [numeric, value, delay, decimals]);
+
+  if (!Number.isFinite(numeric)) return value;
+  return <>{shown}{suffix}</>;
 }

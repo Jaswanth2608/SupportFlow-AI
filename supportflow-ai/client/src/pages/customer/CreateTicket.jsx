@@ -43,7 +43,7 @@ export default function CreateTicket() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-3xl mx-auto space-y-6">
+    <div className="p-5 lg:p-6 max-w-3xl mx-auto space-y-5">
       <PageHeader
         title="Create Ticket"
         subtitle="Describe your issue and our AI will help find a solution"
@@ -57,7 +57,7 @@ export default function CreateTicket() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="card p-6"
+        className="card p-5"
       >
         <form onSubmit={handleSubmit} className="space-y-5">
           {error && (

@@ -36,7 +36,7 @@ export default function KnowledgeBase() {
   };
 
   return (
-    <div className="p-6 lg:p-8 space-y-6">
+    <div className="p-5 lg:p-6 space-y-5">
       <PageHeader
         title="Knowledge Base"
         subtitle={`${total} documents`}

@@ -19,7 +19,7 @@ export default function CustomerDashboard() {
   const recentTickets = tickets.slice(0, 5);
 
   return (
-    <div className="p-6 lg:p-8 space-y-8">
+    <div className="p-5 lg:p-6 space-y-5">
       {/* Header */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -27,7 +27,7 @@ export default function CustomerDashboard() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-2xl font-bold text-white mb-1">
+          <h1 className="text-xl font-bold text-white mb-0.5">
             Welcome back, <span className="text-gradient">{user?.name || 'there'}</span>
           </h1>
           <p className="text-sm text-surface-400">Here's an overview of your support activity</p>
@@ -77,7 +77,7 @@ export default function CustomerDashboard() {
               <Link
                 key={ticket.id}
                 to={`/tickets/${ticket.id}`}
-                className="card p-4 flex items-center gap-4 hover:border-surface-700/60 transition-all group"
+                className="card p-3.5 flex items-center gap-3 hover:border-brand-500/25 hover:-translate-y-px transition-all group"
               >
                 <div className="p-2 rounded-xl bg-brand-500/10 border border-brand-500/20 shrink-0 group-hover:scale-110 transition-transform">
                   <Ticket className="w-4 h-4 text-brand-400" />
