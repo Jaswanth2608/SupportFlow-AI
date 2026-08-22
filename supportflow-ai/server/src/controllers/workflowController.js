@@ -7,8 +7,8 @@ import {
   ESCALATION_TEAMS,
   isAgentRole,
   normalizeRecommendation,
-  requireActor,
-  requireAgent,
+  actorFromUser,
+  requireAgentUser,
 } from '../utils/workflow.js';
 
 async function loadTicket(id) {
@@ -50,7 +50,7 @@ function jsonTicket(res, ticket) {
 
 export async function updateTicketStatus(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
     const toStatus = req.body.status;
     const fromStatus = changeStatus(ticket, toStatus);
@@ -72,7 +72,7 @@ export async function updateTicketStatus(req, res, next) {
 
 export async function addTicketMessage(req, res, next) {
   try {
-    const actor = requireActor(req.body);
+    const actor = actorFromUser(req.user);
     const content = String(req.body.content || req.body.message || '').trim();
     if (!content) {
       throw new AppError('Message content is required', 400);
@@ -106,7 +106,7 @@ export async function addTicketMessage(req, res, next) {
 
 export async function startWorking(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
     const fromStatus = ticket.status;
     if (fromStatus !== 'in_progress') {
@@ -114,7 +114,7 @@ export async function startWorking(req, res, next) {
     }
     ticket.assigned_agent = actor.id || ticket.assigned_agent;
     ticket.assigned_agent_name = actor.name || ticket.assigned_agent_name;
-    ticket.assigned_agent_email = req.body.actor_email || ticket.assigned_agent_email;
+    ticket.assigned_agent_email = actor.email || ticket.assigned_agent_email;
     pushActivity(ticket, {
       type: 'work_started',
       actor,
@@ -131,7 +131,7 @@ export async function startWorking(req, res, next) {
 
 export async function requestInformation(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
     if (ticket.status === 'closed') {
       throw new AppError('Cannot request information on a closed ticket', 400);
@@ -174,7 +174,7 @@ export async function requestInformation(req, res, next) {
 
 export async function resolveTicket(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
     const note = String(req.body.resolution_note || req.body.note || '').trim();
     if (!note) {
@@ -200,7 +200,7 @@ export async function resolveTicket(req, res, next) {
 
 export async function closeTicket(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
     const fromStatus = ticket.status;
     changeStatus(ticket, 'closed');
@@ -221,7 +221,7 @@ export async function closeTicket(req, res, next) {
 
 export async function escalateTicket(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const team = String(req.body.team || '').trim();
     const reason = String(req.body.reason || '').trim();
     if (!team) {
@@ -266,7 +266,7 @@ export async function escalateTicket(req, res, next) {
 
 export async function applyRecommendation(req, res, next) {
   try {
-    const actor = requireAgent(req.body);
+    const actor = requireAgentUser(req.user);
     const ticket = await loadTicket(req.params.id);
     const analysis = ticket.ai_analysis;
     if (!analysis || analysis.implemented !== true) {

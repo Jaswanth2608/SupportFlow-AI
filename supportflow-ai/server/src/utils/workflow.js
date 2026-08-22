@@ -46,25 +46,21 @@ export function isAgentRole(role) {
   return role === 'agent' || role === 'admin';
 }
 
-export function parseActor(body = {}) {
+export function actorFromUser(user) {
+  if (!user) {
+    throw new AppError('Authentication required', 401);
+  }
   return {
-    id: body.actor_id || '',
-    name: body.actor_name || '',
-    role: body.actor_role || '',
+    id: user._id?.toString?.() || user.id,
+    name: user.name || '',
+    role: user.role,
+    email: user.email || '',
   };
 }
 
-export function requireActor(body) {
-  const actor = parseActor(body);
-  if (!['customer', 'agent', 'admin'].includes(actor.role)) {
-    throw new AppError('actor_role is required (customer, agent, or admin)', 400);
-  }
-  return actor;
-}
-
-export function requireAgent(body) {
-  const actor = requireActor(body);
-  if (!isAgentRole(actor.role)) {
+export function requireAgentUser(user) {
+  const actor = actorFromUser(user);
+  if (!isAgentRole(actor.role) || user.needsRoleSelection) {
     throw new AppError('Agent role required for this action', 403);
   }
   return actor;

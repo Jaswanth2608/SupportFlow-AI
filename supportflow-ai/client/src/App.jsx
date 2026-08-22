@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ProtectedRoute, RoleGate } from './components/ProtectedRoute';
 
 // Layouts
 import DashboardLayout from './layouts/DashboardLayout';
@@ -9,6 +10,7 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
+import ChooseRole from './pages/ChooseRole';
 
 // Customer pages
 import CustomerDashboard from './pages/customer/Dashboard';
@@ -24,12 +26,6 @@ import TicketList from './pages/TicketList';
 import KnowledgeBase from './pages/KnowledgeBase';
 import Analytics from './pages/Analytics';
 
-function ProtectedRoute({ children }) {
-  const { user } = useAuth();
-  if (!user) return <Navigate to="/login" replace />;
-  return children;
-}
-
 function AppRoutes() {
   const { user } = useAuth();
   const isAgent = user?.role === 'agent' || user?.role === 'admin';
@@ -41,6 +37,14 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route
+        path="/choose-role"
+        element={
+          <RoleGate>
+            <ChooseRole />
+          </RoleGate>
+        }
+      />
 
       {/* Protected dashboard routes */}
       <Route

@@ -78,22 +78,15 @@ export async function getTicketById(req, res, next) {
 
 export async function createTicket(req, res, next) {
   try {
-    const {
-      subject,
-      description,
-      category,
-      priority,
-      customer_id,
-      customer_name,
-      customer_email,
-    } = req.body;
+    const { subject, description, category, priority } = req.body;
 
-    if (!subject || !description || !customer_id) {
-      throw new AppError(
-        'Subject, description, and customer_id are required',
-        400
-      );
+    if (!subject || !description) {
+      throw new AppError('Subject and description are required', 400);
     }
+
+    const customer_id = req.user._id.toString();
+    const customer_name = req.user.name || '';
+    const customer_email = req.user.email || '';
 
     const ticket = await Ticket.create({
       subject,
@@ -101,15 +94,15 @@ export async function createTicket(req, res, next) {
       category: category || 'general',
       priority: priority || 'medium',
       customer_id,
-      customer_name: customer_name || '',
-      customer_email: customer_email || '',
+      customer_name,
+      customer_email,
       activity: [
         buildActivity({
           type: 'ticket_created',
           actor: {
             id: customer_id,
-            name: customer_name || '',
-            role: 'customer',
+            name: customer_name,
+            role: req.user.role || 'customer',
           },
           to_status: 'open',
           message: 'Ticket created',

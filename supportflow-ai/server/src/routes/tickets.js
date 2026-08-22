@@ -11,8 +11,11 @@ import {
   startWorking,
   updateTicketStatus,
 } from '../controllers/workflowController.js';
+import { requireAgent, requireAuth } from '../middleware/auth.js';
 
 export const ticketRoutes = Router();
+
+ticketRoutes.use(requireAuth);
 
 ticketRoutes.get('/', getTickets);
 ticketRoutes.post('/', createTicket);
@@ -20,14 +23,14 @@ ticketRoutes.get('/:id', getTicketById);
 ticketRoutes.put('/:id', updateTicket);
 ticketRoutes.delete('/:id', deleteTicket);
 
-ticketRoutes.patch('/:id/status', updateTicketStatus);
+ticketRoutes.patch('/:id/status', requireAgent, updateTicketStatus);
 ticketRoutes.post('/:id/messages', addTicketMessage);
-ticketRoutes.post('/:id/actions/start', startWorking);
-ticketRoutes.post('/:id/actions/request-info', requestInformation);
-ticketRoutes.post('/:id/actions/resolve', resolveTicket);
-ticketRoutes.post('/:id/actions/close', closeTicket);
-ticketRoutes.post('/:id/actions/escalate', escalateTicket);
-ticketRoutes.post('/:id/actions/apply-recommendation', applyRecommendation);
+ticketRoutes.post('/:id/actions/start', requireAgent, startWorking);
+ticketRoutes.post('/:id/actions/request-info', requireAgent, requestInformation);
+ticketRoutes.post('/:id/actions/resolve', requireAgent, resolveTicket);
+ticketRoutes.post('/:id/actions/close', requireAgent, closeTicket);
+ticketRoutes.post('/:id/actions/escalate', requireAgent, escalateTicket);
+ticketRoutes.post('/:id/actions/apply-recommendation', requireAgent, applyRecommendation);
 
 ticketRoutes.post('/:id/analyze', analyzeTicket);
 ticketRoutes.get('/:id/analysis', getAnalysis);

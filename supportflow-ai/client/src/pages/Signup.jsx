@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Bot, Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import GoogleAuthButton from '../components/GoogleAuthButton';
+import { AuthLoadingScreen } from '../components/ProtectedRoute';
 
 export default function Signup() {
   const [name, setName] = useState('');
@@ -11,7 +13,8 @@ export default function Signup() {
   const [role, setRole] = useState('customer');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { signUp } = useAuth();
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const { signUp, signInWithGoogle, user, initialized } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -27,6 +30,21 @@ export default function Signup() {
       setLoading(false);
     }
   };
+
+  const handleGoogle = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogle({ intendedRole: role });
+    } catch (err) {
+      setError(err.message || 'Google sign-in failed');
+      setGoogleLoading(false);
+    }
+  };
+
+  if (!initialized) return <AuthLoadingScreen />;
+  if (user?.needsRoleSelection) return <Navigate to="/choose-role" replace />;
+  if (user) return <Navigate to="/dashboard" replace />;
 
   return (
     <div className="min-h-screen bg-surface-950 flex items-center justify-center p-6 relative overflow-x-hidden">
@@ -93,10 +111,24 @@ export default function Signup() {
               </select>
             </div>
 
-            <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+            <button type="submit" disabled={loading || googleLoading} className="btn-primary w-full py-3">
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>Create Account<ArrowRight className="w-4 h-4" /></>}
             </button>
           </form>
+
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-surface-800" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase tracking-wider">
+              <span className="px-3 text-surface-500 bg-surface-950/80">or</span>
+            </div>
+          </div>
+
+          <GoogleAuthButton onClick={handleGoogle} loading={googleLoading} />
+          <p className="text-[11px] text-surface-500 mt-3 text-center">
+            Google accounts without a saved role will use the role selected above, or ask once if you sign in from the login page.
+          </p>
         </div>
 
         <p className="text-center text-sm text-surface-500 mt-6">

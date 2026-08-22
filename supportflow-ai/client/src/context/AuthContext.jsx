@@ -1,69 +1,105 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
+import { api } from '../services/api';
+import { requestGoogleIdToken } from '../lib/googleIdentity';
 
 const AuthContext = createContext(null);
-const STORAGE_KEY = 'supportflow_user';
 
-function loadUser() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveUser(u) {
-  try {
-    if (u) localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch { /* ignore */ }
-}
-
-/**
- * Auth provider — persists user to localStorage.
- * Provides user state and auth methods to the entire app.
- */
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => loadUser());
+  const [user, setUser] = useState(null);
+  const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api.auth.me();
+        if (!cancelled) setUser(data.user || null);
+      } catch {
+        if (!cancelled) setUser(null);
+      } finally {
+        if (!cancelled) setInitialized(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const signIn = useCallback(async (email, password) => {
     setLoading(true);
-    const u = {
-      id: 'demo-user-id',
-      email,
-      name: email.split('@')[0],
-      role: 'customer',
-    };
-    saveUser(u);
-    setUser(u);
-    setLoading(false);
+    try {
+      const data = await api.auth.login({ email, password });
+      setUser(data.user);
+      return data.user;
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   const signUp = useCallback(async (email, password, metadata = {}) => {
     setLoading(true);
-    const u = {
-      id: 'demo-user-id',
-      email,
-      name: metadata.name || email.split('@')[0],
-      role: metadata.role || 'customer',
-    };
-    saveUser(u);
-    setUser(u);
-    setLoading(false);
+    try {
+      const data = await api.auth.signup({
+        email,
+        password,
+        name: metadata.name,
+        role: metadata.role,
+      });
+      setUser(data.user);
+      return data.user;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const signInWithGoogle = useCallback(async ({ intendedRole } = {}) => {
+    const clientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    if (!clientId) {
+      throw new Error('Google sign-in is not configured. Add VITE_GOOGLE_CLIENT_ID.');
+    }
+    const idToken = await requestGoogleIdToken(clientId);
+    const data = await api.auth.google({
+      idToken,
+      role: intendedRole || undefined,
+    });
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const completeRoleSelection = useCallback(async (role) => {
+    const data = await api.auth.updateMe({ role });
+    setUser(data.user);
+    return data.user;
   }, []);
 
   const signOut = useCallback(async () => {
-    saveUser(null);
-    setUser(null);
+    try {
+      await api.auth.logout();
+    } catch (err) {
+      console.error('Logout failed:', err);
+    } finally {
+      setUser(null);
+      window.location.assign('/login');
+    }
   }, []);
 
   const resetPassword = useCallback(async (email) => {
     console.log('Password reset requested for:', email);
   }, []);
 
+  const value = useMemo(() => ({
+    user,
+    loading,
+    initialized,
+    signIn,
+    signUp,
+    signOut,
+    signInWithGoogle,
+    completeRoleSelection,
+    resetPassword,
+  }), [user, loading, initialized, signIn, signUp, signOut, signInWithGoogle, completeRoleSelection, resetPassword]);
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, resetPassword }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

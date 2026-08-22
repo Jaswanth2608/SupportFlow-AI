@@ -2,9 +2,11 @@ const BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 async function request(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
+  const { headers: extraHeaders, ...rest } = options;
   const config = {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    ...rest,
   };
 
   const response = await fetch(url, config);
@@ -17,6 +19,14 @@ async function request(endpoint, options = {}) {
 }
 
 export const api = {
+  auth: {
+    signup: (data) => request('/auth/signup', { method: 'POST', body: JSON.stringify(data) }),
+    login: (data) => request('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
+    logout: () => request('/auth/logout', { method: 'POST', body: JSON.stringify({}) }),
+    me: () => request('/auth/me'),
+    updateMe: (data) => request('/auth/me', { method: 'PATCH', body: JSON.stringify(data) }),
+    google: (data) => request('/auth/google', { method: 'POST', body: JSON.stringify(data) }),
+  },
   tickets: {
     list: (params) => request(`/tickets?${new URLSearchParams(params)}`),
     get: (id) => request(`/tickets/${id}`),

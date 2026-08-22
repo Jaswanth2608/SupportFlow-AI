@@ -1,24 +1,67 @@
 /**
- * Auth middleware placeholder
- * 
- * Will integrate with Supabase Auth in Phase 2.
- * For now, extracts user info from headers if present.
+ * JWT cookie authentication.
+ * Sets req.user from the sf_session cookie when present.
  */
 
-export function authMiddleware(req, res, next) {
-  // TODO: Implement Supabase JWT verification
-  // const token = req.headers.authorization?.replace('Bearer ', '');
-  // const { data, error } = await supabase.auth.getUser(token);
-  // req.user = data.user;
+import User from '../models/User.js';
+import { AppError } from './errorHandler.js';
+import { COOKIE_NAME, verifyUserToken } from '../utils/session.js';
+import { isAgentRole } from '../utils/workflow.js';
 
-  // Pass-through for development
-  req.user = null;
+export async function authMiddleware(req, res, next) {
+  try {
+    const token = req.cookies?.[COOKIE_NAME];
+    if (!token) {
+      req.user = null;
+      return next();
+    }
+
+    let payload;
+    try {
+      payload = verifyUserToken(token);
+    } catch {
+      req.user = null;
+      return next();
+    }
+
+    const user = await User.findById(payload.sub);
+    if (!user) {
+      req.user = null;
+      return next();
+    }
+
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export function requireAuth(req, res, next) {
+  if (!req.user) {
+    return next(new AppError('Authentication required', 401));
+  }
+  next();
+}
+
+export function requireAgent(req, res, next) {
+  if (!req.user) {
+    return next(new AppError('Authentication required', 401));
+  }
+  if (!isAgentRole(req.user.role)) {
+    return next(new AppError('Agent role required for this action', 403));
+  }
   next();
 }
 
 export function requireRole(...roles) {
   return (req, res, next) => {
-    // TODO: Check req.user.role against allowed roles
+    if (!req.user) {
+      return next(new AppError('Authentication required', 401));
+    }
+    if (!roles.includes(req.user.role)) {
+      return next(new AppError('Insufficient permissions', 403));
+    }
     next();
   };
 }
