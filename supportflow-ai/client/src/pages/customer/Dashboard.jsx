@@ -1,0 +1,95 @@
+import { motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
+import { Ticket, Clock, CheckCircle2, Plus, ArrowRight, Bot } from 'lucide-react';
+import MetricCard from '../../components/MetricCard';
+import { useTickets } from '../../hooks/useTickets';
+import { useAuth } from '../../context/AuthContext';
+import { formatDateTime } from '../../utils/helpers';
+import { StatusBadge, PriorityBadge } from '../../components/StatusBadge';
+
+export default function CustomerDashboard() {
+  const { user } = useAuth();
+  const { tickets, loading } = useTickets();
+
+  const totalTickets = tickets.length;
+  const openTickets = tickets.filter(t => t.status === 'open' || t.status === 'in_progress').length;
+  const resolvedTickets = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
+  const recentTickets = tickets.slice(0, 5);
+
+  return (
+    <div className="p-6 lg:p-8 space-y-8">
+      {/* Header */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+      >
+        <div>
+          <h1 className="text-2xl font-bold text-white mb-1">
+            Welcome back, <span className="text-gradient">{user?.name || 'there'}</span>
+          </h1>
+          <p className="text-sm text-surface-400">Here's an overview of your support activity</p>
+        </div>
+        <Link to="/tickets/new" className="btn-primary">
+          <Plus className="w-4 h-4" />
+          New Ticket
+        </Link>
+      </motion.div>
+
+      {/* Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <MetricCard icon={Ticket} label="Total Tickets" value={totalTickets} color="brand" delay={0} />
+        <MetricCard icon={Clock} label="Open Tickets" value={openTickets} color="amber" delay={0.1} />
+        <MetricCard icon={CheckCircle2} label="Resolved" value={resolvedTickets} color="emerald" delay={0.2} />
+      </div>
+
+      {/* Recent Tickets */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.3 }}
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-white">Recent Activity</h2>
+          <Link to="/tickets" className="text-sm text-brand-400 hover:text-brand-300 flex items-center gap-1 transition-colors">
+            View all <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {loading ? (
+          <div className="text-center py-12 text-surface-500 text-sm">Loading...</div>
+        ) : recentTickets.length === 0 ? (
+          <div className="card p-12 text-center">
+            <Bot className="w-10 h-10 mx-auto mb-3 text-surface-600" />
+            <p className="text-surface-400 text-sm mb-4">No tickets yet</p>
+            <Link to="/tickets/new" className="btn-primary text-sm">
+              <Plus className="w-4 h-4" /> Create your first ticket
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {recentTickets.map((ticket, i) => (
+              <Link
+                key={ticket.id}
+                to={`/tickets/${ticket.id}`}
+                className="card p-4 flex items-center gap-4 hover:border-surface-700/60 transition-all group"
+              >
+                <div className="p-2 rounded-xl bg-brand-500/10 border border-brand-500/20 shrink-0 group-hover:scale-110 transition-transform">
+                  <Ticket className="w-4 h-4 text-brand-400" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-surface-200 truncate">{ticket.subject}</p>
+                  <p className="text-xs text-surface-500 mt-0.5">{formatDateTime(ticket.created_at)}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <StatusBadge status={ticket.status} />
+                  <PriorityBadge priority={ticket.priority} />
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </motion.div>
+    </div>
+  );
+}
