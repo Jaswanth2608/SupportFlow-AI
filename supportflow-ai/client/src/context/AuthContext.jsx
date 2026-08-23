@@ -1,7 +1,25 @@
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, persistSessionToken } from '../services/api';
+import { api, persistSessionToken, getSessionToken } from '../services/api';
 import { requestGoogleSignIn } from '../lib/googleIdentity';
+
+async function establishSession(data) {
+  if (!data?.token || !data?.user) {
+    persistSessionToken(null);
+    throw new Error('Sign-in did not return a session token. Please try again.');
+  }
+  persistSessionToken(data.token);
+  if (!getSessionToken()) {
+    persistSessionToken(null);
+    throw new Error('Could not save your session in this browser. Allow site data and try again.');
+  }
+  const me = await api.auth.me();
+  if (!me?.user) {
+    persistSessionToken(null);
+    throw new Error('Session could not be verified. Please sign in again.');
+  }
+  return me.user;
+}
 
 const AuthContext = createContext(null);
 
@@ -16,7 +34,10 @@ export function AuthProvider({ children }) {
     (async () => {
       try {
         const data = await api.auth.me();
-        if (!cancelled) setUser(data.user || null);
+        if (!cancelled) {
+          if (!data.user) persistSessionToken(null);
+          setUser(data.user || null);
+        }
       } catch {
         if (!cancelled) setUser(null);
       } finally {
@@ -30,9 +51,9 @@ export function AuthProvider({ children }) {
     setLoading(true);
     try {
       const data = await api.auth.login({ email, password });
-      persistSessionToken(data.token);
-      setUser(data.user);
-      return data.user;
+      const user = await establishSession(data);
+      setUser(user);
+      return user;
     } finally {
       setLoading(false);
     }
@@ -47,9 +68,9 @@ export function AuthProvider({ children }) {
         name: metadata.name,
         role: metadata.role,
       });
-      persistSessionToken(data.token);
-      setUser(data.user);
-      return data.user;
+      const user = await establishSession(data);
+      setUser(user);
+      return user;
     } finally {
       setLoading(false);
     }
@@ -66,16 +87,16 @@ export function AuthProvider({ children }) {
       accessToken: googleAuth.accessToken,
       role: intendedRole || undefined,
     });
-    persistSessionToken(data.token);
-    setUser(data.user);
-    return data.user;
+    const user = await establishSession(data);
+    setUser(user);
+    return user;
   }, []);
 
   const completeRoleSelection = useCallback(async (role) => {
     const data = await api.auth.updateMe({ role });
-    persistSessionToken(data.token);
-    setUser(data.user);
-    return data.user;
+    const user = await establishSession(data);
+    setUser(user);
+    return user;
   }, []);
 
   const signOut = useCallback(async () => {

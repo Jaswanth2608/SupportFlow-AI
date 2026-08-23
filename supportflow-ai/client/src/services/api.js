@@ -35,21 +35,64 @@ export function normalizeApiBase(raw) {
 
 const SESSION_TOKEN_KEY = 'sf_session_token';
 
-export function persistSessionToken(token) {
+/** In-memory copy so same-tab requests still auth if storage is blocked (iOS / private). */
+let memorySessionToken = null;
+
+function writeStoredToken(token) {
   try {
-    if (token) localStorage.setItem(SESSION_TOKEN_KEY, token);
-    else localStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.setItem(SESSION_TOKEN_KEY, token);
   } catch {
-    // private mode
+    // private mode / blocked storage
+  }
+  try {
+    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+  } catch {
+    // ignore
   }
 }
 
-function sessionToken() {
+function clearStoredToken() {
   try {
-    return localStorage.getItem(SESSION_TOKEN_KEY);
+    localStorage.removeItem(SESSION_TOKEN_KEY);
   } catch {
-    return null;
+    // ignore
   }
+  try {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function readStoredToken() {
+  try {
+    return localStorage.getItem(SESSION_TOKEN_KEY) || sessionStorage.getItem(SESSION_TOKEN_KEY);
+  } catch {
+    try {
+      return sessionStorage.getItem(SESSION_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function persistSessionToken(token) {
+  if (typeof token === 'string' && token.trim()) {
+    memorySessionToken = token.trim();
+    writeStoredToken(memorySessionToken);
+    return;
+  }
+  if (token === null) {
+    memorySessionToken = null;
+    clearStoredToken();
+  }
+}
+
+export function getSessionToken() {
+  if (memorySessionToken) return memorySessionToken;
+  const stored = readStoredToken();
+  if (stored) memorySessionToken = stored;
+  return stored;
 }
 
 function buildHeaders(method, extraHeaders = {}) {
@@ -59,7 +102,7 @@ function buildHeaders(method, extraHeaders = {}) {
   if (hasBody && headers['Content-Type'] == null && headers['content-type'] == null) {
     headers['Content-Type'] = 'application/json';
   }
-  const token = sessionToken();
+  const token = getSessionToken();
   if (token && headers.Authorization == null && headers.authorization == null) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -72,8 +115,8 @@ async function request(endpoint, options = {}) {
   const { headers: extraHeaders, ...rest } = options;
   const config = {
     credentials: 'include',
-    headers: buildHeaders(rest.method, extraHeaders),
     ...rest,
+    headers: buildHeaders(rest.method, extraHeaders),
   };
 
   let response;
