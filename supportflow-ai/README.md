@@ -34,6 +34,10 @@ This repository nests the app under `supportflow-ai/`. Set Render **Root Directo
 - Root Directory: `supportflow-ai/client`
 - Build Command: `npm install && npm run build`
 - Publish Directory: `dist`
+- Redirects/Rewrites (required for React Router):
+  - Source: `/*`
+  - Destination: `/index.html`
+  - Action: **Rewrite**
 - Environment (build-time):
   - `VITE_API_URL` = `https://supportflow-ai-m8d2.onrender.com`
   - `VITE_GOOGLE_CLIENT_ID` = your Google OAuth Web client ID

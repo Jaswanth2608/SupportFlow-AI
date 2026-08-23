@@ -1,10 +1,12 @@
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { requestGoogleIdToken } from '../lib/googleIdentity';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -78,9 +80,9 @@ export function AuthProvider({ children }) {
       console.error('Logout failed:', err);
     } finally {
       setUser(null);
-      window.location.assign('/login');
+      navigate('/login', { replace: true });
     }
-  }, []);
+  }, [navigate]);
 
   const resetPassword = useCallback(async (email) => {
     console.log('Password reset requested for:', email);
