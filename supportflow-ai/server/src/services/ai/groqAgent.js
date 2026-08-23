@@ -8,7 +8,7 @@
 
 import Groq from 'groq-sdk';
 import { executeTool } from './tools.js';
-import { parseAgentOutput, validateOutput } from './agentOutput.js';
+import { parseAgentOutput, validateOutput, extractAttachmentContext } from './agentOutput.js';
 
 function getGroqConfig() {
   const apiKey = (process.env.GROQ_API_KEY || '').trim();
@@ -165,13 +165,13 @@ async function callGroqChat({ apiKey, model, userMessage }) {
   return content;
 }
 
-function buildUserPrompt({ ticketId, ticketInfo, knowledge, similarTickets, customerHistory }) {
+function buildUserPrompt({ ticketId, ticketInfo, knowledge, similarTickets, customerHistory, pdfContext }) {
   return `Analyze this support ticket using the gathered context. Return complete structured JSON only.
 
 Ticket ID: ${ticketId}
 
 ## Ticket
-${JSON.stringify(ticketInfo, null, 2)}
+${JSON.stringify(ticketInfo, null, 2)}${pdfContext ? `\n\n## Attached File Context\n${pdfContext}` : ''}
 
 ## Relevant knowledge
 ${JSON.stringify(knowledge, null, 2)}
@@ -201,6 +201,9 @@ export async function investigateWithGroq(ticketId) {
   const ticket = await (await import('../../models/Ticket.js')).default.findById(ticketId).lean();
   if (!ticket) throw new Error('Ticket not found');
 
+  // Attachment context via shared helper (provider-agnostic, 8 000 char limit)
+  const pdfContext = extractAttachmentContext(ticket);
+
   const ticketInfo = await executeTool('get_ticket', { ticketId });
   if (ticketInfo.error) throw new Error(`Groq context gathering failed: ${ticketInfo.error}`);
 
@@ -219,6 +222,7 @@ export async function investigateWithGroq(ticketId) {
 
   const contextSources = ['get_ticket', 'search_knowledge', 'find_similar_tickets'];
   if (ticket.customer_id) contextSources.push('get_customer_history');
+  if (pdfContext) contextSources.push('attachment_extraction');
 
   const userMessage = buildUserPrompt({
     ticketId,
@@ -226,6 +230,7 @@ export async function investigateWithGroq(ticketId) {
     knowledge: knowledgeHits,
     similarTickets,
     customerHistory,
+    pdfContext,
   });
 
   const rawOutput = await callGroqChat({ apiKey, model, userMessage });

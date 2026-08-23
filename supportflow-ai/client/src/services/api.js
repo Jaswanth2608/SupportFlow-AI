@@ -147,6 +147,17 @@ export const api = {
     list: (params) => request(`/tickets?${new URLSearchParams(params)}`),
     get: (id) => request(`/tickets/${id}`),
     create: (data) => request('/tickets', { method: 'POST', body: JSON.stringify(data) }),
+    createWithPdf: (formData) => {
+      const url = `${BASE_URL}/tickets`;
+      return fetch(url, { method: 'POST', credentials: 'include', body: formData })
+        .then(async (response) => {
+          if (!response.ok) {
+            const error = await response.json().catch(() => ({ error: { message: 'Request failed' } }));
+            throw new Error(error.error?.message || 'Request failed');
+          }
+          return response.json();
+        });
+    },
     update: (id, data) => request(`/tickets/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id) => request(`/tickets/${id}`, { method: 'DELETE' }),
     analyze: (id) => request(`/tickets/${id}/analyze`, { method: 'POST' }),

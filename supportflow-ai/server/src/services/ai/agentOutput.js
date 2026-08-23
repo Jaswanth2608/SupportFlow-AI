@@ -3,6 +3,37 @@
  * Used by Gemini, Ollama, and Groq agents. Behavior matches the original Gemini parser.
  */
 
+// ── Shared Attachment Context ──────────────────────────────────
+// Used by all AI providers (Gemini, Groq, Ollama, rules).
+// Consistent 8 000-character limit for both PDF and image extracted text.
+
+const MAX_EXTRACTED_CHARS = 8000;
+const HEAD_CHARS = 6000;
+const TAIL_CHARS = 2000;
+
+/**
+ * Build a ready-to-inject string from a ticket's extracted attachment text.
+ * Returns an empty string when there is no attachment or no extracted text.
+ */
+export function extractAttachmentContext(ticket) {
+  if (!ticket.attachment?.hasAttachment || !ticket.attachment?.extractedText) return '';
+
+  let text = ticket.attachment.extractedText.trim();
+  if (!text) return '';
+
+  if (text.length > MAX_EXTRACTED_CHARS) {
+    const head = text.slice(0, HEAD_CHARS);
+    const tail = text.slice(-TAIL_CHARS);
+    text = `${head}\n\n[...truncated — ${text.length} total characters ...]\n\n${tail}`;
+  }
+
+  const label = ticket.attachment.type === 'image'
+    ? 'Extracted Content From Attached Image (OCR)'
+    : 'Extracted Content From Attached PDF';
+
+  return `${label}:\n${text}`;
+}
+
 export function parseAgentOutput(text, ticket) {
   let parsed = null;
 

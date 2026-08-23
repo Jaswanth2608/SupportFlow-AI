@@ -11,6 +11,52 @@ import { actorUserId } from '../utils/assignment.js';
 import { notifyNewTicket, safeNotify } from '../services/notifications.js';
 import { transformFeedback } from '../controllers/feedbackController.js';
 
+// ── Attachment text extraction ───────────────────────────────────
+
+const MAX_EXTRACTED_TEXT_CHARS = 8000;
+const HEAD_CHARS = 6000;
+const TAIL_CHARS = 2000;
+
+function truncateText(raw) {
+  if (!raw || raw.length <= MAX_EXTRACTED_TEXT_CHARS) return raw;
+  const head = raw.slice(0, HEAD_CHARS);
+  const tail = raw.slice(-TAIL_CHARS);
+  return `${head}\n\n[... text truncated — ${raw.length} total characters extracted ...]\n\n${tail}`;
+}
+
+async function extractPdfText(buffer) {
+  const pdfParse = (await import('pdf-parse')).default;
+  const data = await pdfParse(buffer);
+  const raw = (data.text || '').trim();
+  if (!raw) return null;
+  return truncateText(raw);
+}
+
+async function extractImageText(buffer, mimeType) {
+  const { createWorker } = await import('tesseract.js');
+  const lang = 'eng';
+
+  const worker = await createWorker(lang);
+  try {
+    const { data } = await worker.recognize(buffer);
+    const raw = (data?.text || '').trim();
+    if (!raw) return null;
+    return truncateText(raw);
+  } finally {
+    await worker.terminate();
+  }
+}
+
+function isImage(mimeType) {
+  return mimeType === 'image/png' || mimeType === 'image/jpeg';
+}
+
+function isPdf(mimeType) {
+  return mimeType === 'application/pdf';
+}
+
+// ── Controllers ─────────────────────────────────────────────────
+
 export async function getTickets(req, res, next) {
   try {
     const {
@@ -103,6 +149,61 @@ export async function createTicket(req, res, next) {
     const customer_name = req.user.name || '';
     const customer_email = req.user.email || '';
 
+    // ── Handle optional attachment (PDF or image) ────────────────
+    let attachment = null;
+    let extractedText = null;
+
+    if (req.file) {
+      const { mimetype } = req.file;
+
+      if (isPdf(mimetype)) {
+        try {
+          extractedText = await extractPdfText(req.file.buffer);
+        } catch (pdfErr) {
+          console.error('[Ticket] PDF text extraction failed:', pdfErr.message);
+          throw new AppError(
+            'Unable to extract text from the uploaded PDF. The file may be password-protected, image-only, or unsupported.',
+            400,
+          );
+        }
+
+        if (!extractedText) {
+          throw new AppError(
+            'No readable text could be extracted from the uploaded PDF.',
+            400,
+          );
+        }
+      } else if (isImage(mimetype)) {
+        try {
+          extractedText = await extractImageText(req.file.buffer, mimetype);
+        } catch (ocrErr) {
+          console.error('[Ticket] Image OCR failed:', ocrErr.message);
+          throw new AppError(
+            'Unable to extract text from the uploaded image. Please try a clearer screenshot.',
+            400,
+          );
+        }
+
+        if (!extractedText) {
+          throw new AppError(
+            'No readable text could be extracted from the uploaded image.',
+            400,
+          );
+        }
+      } else {
+        throw new AppError('Only PDF, PNG, JPG, and JPEG files are allowed', 400);
+      }
+
+      attachment = {
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        size: req.file.size,
+        hasAttachment: true,
+        type: isPdf(mimetype) ? 'pdf' : 'image',
+        extractedText,
+      };
+    }
+
     const ticket = await Ticket.create({
       subject,
       description,
@@ -115,6 +216,7 @@ export async function createTicket(req, res, next) {
       customer_id,
       customer_name,
       customer_email,
+      attachment,
       activity: [
         buildActivity({
           type: 'ticket_created',
@@ -124,7 +226,7 @@ export async function createTicket(req, res, next) {
             role: req.user.role || 'customer',
           },
           to_status: 'open',
-          message: 'Ticket created',
+          message: attachment ? `Ticket created with ${attachment.type === 'pdf' ? 'PDF' : 'image'} attachment` : 'Ticket created',
         }),
       ],
     });

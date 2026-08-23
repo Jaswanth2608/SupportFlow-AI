@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getTickets, getTicketById, createTicket, updateTicket, deleteTicket } from '../controllers/ticketController.js';
 import { analyzeTicket, getAnalysis } from '../controllers/aiController.js';
+import { uploadTicketAttachment } from '../middleware/upload.js';
 import {
   addTicketMessage,
   applyRecommendation,
@@ -19,7 +20,7 @@ export const ticketRoutes = Router();
 ticketRoutes.use(requireAuth);
 
 ticketRoutes.get('/', getTickets);
-ticketRoutes.post('/', createTicket);
+ticketRoutes.post('/', uploadTicketAttachment, createTicket);
 ticketRoutes.get('/:id', getTicketById);
 ticketRoutes.put('/:id', updateTicket);
 ticketRoutes.delete('/:id', deleteTicket);

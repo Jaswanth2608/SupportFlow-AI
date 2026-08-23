@@ -204,6 +204,13 @@ const ticketSchema = new mongoose.Schema(
       type: [aiActionSchema],
       default: [],
     },
+
+    attachment: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+      // { originalName, mimeType, size, hasAttachment, type: 'pdf'|'image', extractedText }
+      // extractedText is internal only — never exposed in API responses.
+    },
   },
   {
     timestamps: true,

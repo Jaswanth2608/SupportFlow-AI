@@ -47,6 +47,15 @@ export function transformTicket(doc) {
       ? { name: agentName || 'Agent', email: agentEmail }
       : null,
 
+    attachment: doc.attachment ? {
+      originalName: doc.attachment.originalName,
+      mimeType: doc.attachment.mimeType,
+      size: doc.attachment.size,
+      hasAttachment: doc.attachment.hasAttachment,
+      type: doc.attachment.type || null,
+      // extractedText is deliberately omitted — server-side only, used by AI agents
+    } : null,
+
     messages: (doc.messages ?? []).map(transformMessage),
     activity: (doc.activity ?? []).map(transformActivity),
     ai_actions: doc.ai_actions ?? [],
