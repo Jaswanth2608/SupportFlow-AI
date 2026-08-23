@@ -1,6 +1,46 @@
+/**
+ * API client. All app requests go through here.
+ *
+ * VITE_API_URL may be either:
+ *   - the backend origin, e.g. https://supportflow-ai-m8d2.onrender.com
+ *   - the API prefix,     e.g. https://supportflow-ai-m8d2.onrender.com/api
+ * Both are normalized to end with /api so routes like /auth/me become /api/auth/me.
+ *
+ * Locally, leave VITE_API_URL unset to use the Vite /api proxy.
+ */
+
+const PRODUCTION_BACKEND_ORIGIN = 'https://supportflow-ai-m8d2.onrender.com';
+
 function apiBase() {
-  const raw = String(import.meta.env.VITE_API_URL || '/api').trim();
-  return raw.replace(/\/+$/, '') || '/api';
+  const configured = String(import.meta.env.VITE_API_URL || '').trim();
+  const fallback = import.meta.env.PROD ? PRODUCTION_BACKEND_ORIGIN : '/api';
+  return normalizeApiBase(configured || fallback);
+}
+
+export function normalizeApiBase(raw) {
+  let base = String(raw || '').trim().replace(/\/+$/, '');
+  if (!base) return '/api';
+
+  if (base === '/api' || base.endsWith('/api')) return base;
+
+  try {
+    const url = new URL(base);
+    const path = url.pathname.replace(/\/+$/, '');
+    if (!path || path === '/') return `${url.origin}/api`;
+    return `${url.origin}${path}`;
+  } catch {
+    return base.startsWith('/') ? base : `/${base}`;
+  }
+}
+
+function buildHeaders(method, extraHeaders = {}) {
+  const headers = { ...extraHeaders };
+  const upper = String(method || 'GET').toUpperCase();
+  const hasBody = upper !== 'GET' && upper !== 'HEAD';
+  if (hasBody && headers['Content-Type'] == null && headers['content-type'] == null) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return headers;
 }
 
 async function request(endpoint, options = {}) {
@@ -9,11 +49,17 @@ async function request(endpoint, options = {}) {
   const { headers: extraHeaders, ...rest } = options;
   const config = {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    headers: buildHeaders(rest.method, extraHeaders),
     ...rest,
   };
 
-  const response = await fetch(url, config);
+  let response;
+  try {
+    response = await fetch(url, config);
+  } catch {
+    throw new Error('Failed to reach the API. Confirm the backend is running and VITE_API_URL points at it.');
+  }
+
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: { message: 'Request failed' } }));
     throw new Error(error.error?.message || 'Request failed');

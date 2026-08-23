@@ -54,6 +54,13 @@ export async function requestGoogleIdToken(clientId) {
           || notification.getSkippedReason?.()
           || notification.getDismissedReason?.()
           || 'Google sign-in was cancelled';
+        const originHint = typeof window !== 'undefined' ? window.location.origin : '';
+        if (String(reason).includes('origin') || reason === 'unregistered_origin') {
+          reject(new Error(
+            `Google sign-in was blocked (${reason}). In Google Cloud Console, add this exact Authorized JavaScript origin (no trailing slash): ${originHint}`
+          ));
+          return;
+        }
         reject(new Error(reason));
       }
     });
