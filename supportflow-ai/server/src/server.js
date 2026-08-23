@@ -15,8 +15,9 @@ import { authMiddleware } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 5000;
 const isProd = process.env.NODE_ENV === 'production';
+const PRODUCTION_FRONTEND_ORIGIN = 'https://supportflow-ai-5c7t.onrender.com';
 
 if (isProd) {
   app.set('trust proxy', 1);
@@ -28,13 +29,12 @@ function allowedClientOrigins() {
     .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
-  if (!isProd) {
-    for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
-      if (!fromEnv.includes(origin)) fromEnv.push(origin);
-    }
-    if (fromEnv.length === 0) {
-      fromEnv.push('http://localhost:5173');
-    }
+  const extras = isProd
+    ? [PRODUCTION_FRONTEND_ORIGIN]
+    : ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
+  for (const origin of extras) {
+    if (!fromEnv.includes(origin)) fromEnv.push(origin);
   }
 
   return fromEnv;
@@ -47,9 +47,13 @@ app.use(
     origin(origin, callback) {
       if (!origin) return callback(null, true);
       if (clientOrigins.includes(origin)) return callback(null, true);
+      console.warn(`CORS blocked origin: ${origin}`);
       return callback(null, false);
     },
     credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    optionsSuccessStatus: 204,
   })
 );
 
@@ -70,7 +74,7 @@ app.get('/', (req, res) => {
   });
 });
 
-app.get('/api/health', (req, res) => {
+app.get(['/health', '/api/health'], (req, res) => {
   res.json({
     success: true,
     message: 'SupportFlow AI server is healthy',
@@ -108,8 +112,8 @@ const startServer = async () => {
     if (!process.env.MONGODB_URI) {
       throw new Error('MONGODB_URI is not configured in .env');
     }
-    if (isProd && clientOrigins.length === 0) {
-      throw new Error('CLIENT_URL must be set in production to your frontend origin (comma-separated if multiple)');
+    if (isProd && !(process.env.CLIENT_URL || '').trim()) {
+      console.warn('CLIENT_URL is unset; allowing the known Render frontend origin. Set CLIENT_URL in production.');
     }
 
     // Connect to MongoDB first

@@ -14,6 +14,10 @@ export default function BrandMark({
         className="shrink-0 rounded-[9px] object-contain"
         decoding="async"
         draggable="false"
+        onError={(event) => {
+          if (event.currentTarget.src.endsWith('/supportflow-icon.png')) return;
+          event.currentTarget.src = '/supportflow-icon.png';
+        }}
       />
       {showWordmark && (
         <span className={wordmarkClassName}>SupportFlow AI</span>
