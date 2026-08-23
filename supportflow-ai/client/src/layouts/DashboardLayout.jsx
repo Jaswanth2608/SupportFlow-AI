@@ -163,7 +163,7 @@ export default function DashboardLayout() {
       </motion.aside>
 
       <div className="flex-1 flex flex-col min-w-0 relative">
-        <header className="app-shell h-14 px-5 lg:px-7 flex items-center justify-between shrink-0 z-10">
+        <header className="app-shell h-14 px-5 lg:px-7 flex items-center justify-between shrink-0 z-30">
           <div>
             <p className="text-[10px] uppercase tracking-widest text-surface-500">SupportFlow</p>
             <p className="text-sm font-semibold text-white leading-tight">{pageTitle(location.pathname)}</p>
@@ -175,9 +175,9 @@ export default function DashboardLayout() {
             <span className="truncate max-w-[160px]">{user?.name}</span>
           </div>
         </header>
-        <main className="flex-1 overflow-auto relative">
+        <main className="flex-1 overflow-auto relative z-0">
           <div className="absolute inset-0 bg-grid opacity-20 pointer-events-none" />
-          <div className="relative z-10">
+          <div className="relative">
             <motion.div
               key={location.pathname}
               initial={{ opacity: 0, y: 6 }}
