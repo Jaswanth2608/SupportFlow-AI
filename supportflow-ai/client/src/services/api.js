@@ -33,12 +33,35 @@ export function normalizeApiBase(raw) {
   }
 }
 
+const SESSION_TOKEN_KEY = 'sf_session_token';
+
+export function persistSessionToken(token) {
+  try {
+    if (token) localStorage.setItem(SESSION_TOKEN_KEY, token);
+    else localStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // private mode
+  }
+}
+
+function sessionToken() {
+  try {
+    return localStorage.getItem(SESSION_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 function buildHeaders(method, extraHeaders = {}) {
   const headers = { ...extraHeaders };
   const upper = String(method || 'GET').toUpperCase();
   const hasBody = upper !== 'GET' && upper !== 'HEAD';
   if (hasBody && headers['Content-Type'] == null && headers['content-type'] == null) {
     headers['Content-Type'] = 'application/json';
+  }
+  const token = sessionToken();
+  if (token && headers.Authorization == null && headers.authorization == null) {
+    headers.Authorization = `Bearer ${token}`;
   }
   return headers;
 }

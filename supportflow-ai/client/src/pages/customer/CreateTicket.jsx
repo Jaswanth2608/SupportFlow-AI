@@ -28,11 +28,14 @@ export default function CreateTicket() {
     setError('');
     setLoading(true);
     try {
+      if (!user?.id) {
+        throw new Error('You must be signed in to create a ticket');
+      }
       const ticket = await api.tickets.create({
         ...form,
-        customer_id: user?.id || 'demo-user',
-        customer_name: user?.name || 'Demo User',
-        customer_email: user?.email || 'demo@example.com',
+        customer_id: user.id,
+        customer_name: user.name,
+        customer_email: user.email,
       });
       navigate(`/tickets/${ticket.id}`);
     } catch (err) {

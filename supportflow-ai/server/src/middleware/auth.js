@@ -5,12 +5,12 @@
 
 import User from '../models/User.js';
 import { AppError } from './errorHandler.js';
-import { COOKIE_NAME, verifyUserToken } from '../utils/session.js';
+import { readAccessToken, verifyUserToken } from '../utils/session.js';
 import { isAgentRole } from '../utils/workflow.js';
 
 export async function authMiddleware(req, res, next) {
   try {
-    const token = req.cookies?.[COOKIE_NAME];
+    const token = readAccessToken(req);
     if (!token) {
       req.user = null;
       return next();
