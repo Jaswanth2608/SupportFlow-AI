@@ -40,6 +40,15 @@ export function transformTicket(doc) {
       ? { name: doc.assigned_agent_name, email: doc.assigned_agent_email ?? '' }
       : null,
 
+    attachment: doc.attachment ? {
+      originalName: doc.attachment.originalName,
+      mimeType: doc.attachment.mimeType,
+      size: doc.attachment.size,
+      hasAttachment: doc.attachment.hasAttachment,
+      type: doc.attachment.type || null,
+      // extractedText is deliberately omitted — server-side only, used by AI agents
+    } : null,
+
     messages: (doc.messages ?? []).map(transformMessage),
     ai_actions: doc.ai_actions ?? [],
   };

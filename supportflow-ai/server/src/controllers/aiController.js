@@ -6,17 +6,17 @@
  * GET  /api/tickets/:id/analysis — retrieves stored analysis results
  */
 
-import { investigateTicket, investigateWithGemini, investigateWithOllama } from '../services/ai/index.js';
+import { investigateTicket, investigateWithGemini, investigateWithOllama, investigateWithGroq } from '../services/ai/index.js';
 import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 function resolveAiProvider() {
   const raw = (process.env.AI_PROVIDER || '').trim().toLowerCase();
-  if (raw === 'ollama' || raw === 'gemini') return raw;
+  if (raw === 'ollama' || raw === 'gemini' || raw === 'groq') return raw;
   if (!raw) {
     return process.env.GEMINI_API_KEY ? 'gemini' : 'rules';
   }
-  throw new Error(`Unknown AI_PROVIDER "${process.env.AI_PROVIDER}". Use gemini or ollama.`);
+  throw new Error(`Unknown AI_PROVIDER "${process.env.AI_PROVIDER}". Use gemini, ollama, or groq.`);
 }
 
 function mapLlmResult(llmResult, providerLabel) {
@@ -118,7 +118,7 @@ export async function analyzeTicket(req, res, next) {
     }
 
     let results;
-    if (provider === 'gemini' || provider === 'ollama') {
+    if (provider === 'gemini' || provider === 'ollama' || provider === 'groq') {
       if (provider === 'gemini' && !process.env.GEMINI_API_KEY) {
         return respondWithProviderFailure(
           res,
@@ -127,8 +127,28 @@ export async function analyzeTicket(req, res, next) {
           'Gemini unavailable'
         );
       }
+      if (provider === 'groq' && !(process.env.GROQ_API_KEY || '').trim()) {
+        return respondWithProviderFailure(
+          res,
+          ticket,
+          new Error('Groq is unavailable: GROQ_API_KEY is not configured'),
+          'Groq unavailable'
+        );
+      }
+      if (provider === 'groq' && !(process.env.GROQ_MODEL || '').trim()) {
+        return respondWithProviderFailure(
+          res,
+          ticket,
+          new Error('Groq is unavailable: GROQ_MODEL is not configured'),
+          'Groq unavailable'
+        );
+      }
 
-      const investigateFn = provider === 'gemini' ? investigateWithGemini : investigateWithOllama;
+      const investigateFn = {
+        gemini: investigateWithGemini,
+        ollama: investigateWithOllama,
+        groq: investigateWithGroq,
+      }[provider];
       console.log(`[AI] Using ${provider} agent for ticket ${id}`);
       try {
         const llmResult = await investigateFn(id);
