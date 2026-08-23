@@ -1,16 +1,25 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bot, Mail, Lock, ArrowRight, Loader2, Zap } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import GoogleAuthButton from '../components/GoogleAuthButton';
+import { AuthLoadingScreen } from '../components/ProtectedRoute';
+import BrandMark from '../components/BrandMark';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { signIn } = useAuth();
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const { signIn, signInWithGoogle, user, initialized } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    loadGoogleIdentity().catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -25,6 +34,21 @@ export default function Login() {
       setLoading(false);
     }
   };
+
+  const handleGoogle = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setError(err.message || 'Google sign-in failed');
+      setGoogleLoading(false);
+    }
+  };
+
+  if (!initialized) return <AuthLoadingScreen />;
+  if (user?.needsRoleSelection) return <Navigate to="/choose-role" replace />;
+  if (user) return <Navigate to="/dashboard" replace />;
 
   return (
     <div className="min-h-screen bg-surface-950 flex items-center justify-center p-6 relative overflow-x-hidden">
@@ -43,21 +67,18 @@ export default function Login() {
       >
         {/* Logo */}
         <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center gap-2.5 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-accent flex items-center justify-center shadow-glow">
-              <Bot className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-bold text-white text-lg">SupportFlow AI</span>
+          <Link to="/" className="inline-flex items-center mb-6 hover:opacity-90 transition-opacity">
+            <BrandMark size={40} wordmarkClassName="font-bold text-white text-lg" />
           </Link>
           <h1 className="text-2xl font-bold text-white mb-2">Welcome back</h1>
           <p className="text-surface-400 text-sm">Sign in to your AI support platform</p>
         </div>
 
         {/* Form */}
-        <div className="card-glass p-8">
+        <div className="card-glass p-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">
+              <div role="alert" className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-400">
                 {error}
               </div>
             )}
@@ -94,7 +115,7 @@ export default function Login() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || googleLoading}
               className="btn-primary w-full py-3"
             >
               {loading ? (
@@ -107,6 +128,17 @@ export default function Login() {
               )}
             </button>
           </form>
+
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-surface-800" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase tracking-wider">
+              <span className="px-3 text-surface-500 bg-surface-950/80">or</span>
+            </div>
+          </div>
+
+          <GoogleAuthButton onClick={handleGoogle} loading={googleLoading} />
 
           <div className="mt-6 text-center">
             <Link to="/forgot-password" className="text-sm text-brand-400 hover:text-brand-300 transition-colors">

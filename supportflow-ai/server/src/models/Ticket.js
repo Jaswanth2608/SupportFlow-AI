@@ -25,6 +25,47 @@ const messageSchema = new mongoose.Schema(
   }
 );
 
+const activitySchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      required: true,
+    },
+    actor_id: {
+      type: String,
+      default: '',
+    },
+    actor_name: {
+      type: String,
+      default: '',
+    },
+    actor_role: {
+      type: String,
+      default: 'system',
+    },
+    from_status: {
+      type: String,
+      default: null,
+    },
+    to_status: {
+      type: String,
+      default: null,
+    },
+    message: {
+      type: String,
+      default: '',
+    },
+    metadata: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+  },
+  {
+    timestamps: true,
+    _id: true,
+  }
+);
+
 const aiActionSchema = new mongoose.Schema(
   {
     action: {
@@ -73,6 +114,7 @@ const ticketSchema = new mongoose.Schema(
 
     status: {
       type: String,
+      enum: ['open', 'in_progress', 'waiting_for_customer', 'resolved', 'closed', 'escalated'],
       default: 'open',
       index: true,
     },
@@ -128,8 +170,33 @@ const ticketSchema = new mongoose.Schema(
       default: null,
     },
 
+    resolution_note: {
+      type: String,
+      default: '',
+    },
+
+    resolved_at: {
+      type: Date,
+      default: null,
+    },
+
+    closed_at: {
+      type: Date,
+      default: null,
+    },
+
+    escalation: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+
     messages: {
       type: [messageSchema],
+      default: [],
+    },
+
+    activity: {
+      type: [activitySchema],
       default: [],
     },
 

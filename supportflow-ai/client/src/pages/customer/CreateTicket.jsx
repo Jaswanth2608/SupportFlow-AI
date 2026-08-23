@@ -74,6 +74,9 @@ export default function CreateTicket() {
     setAttachmentError('');
     setLoading(true);
     try {
+      if (!user?.id) {
+        throw new Error('You must be signed in to create a ticket');
+      }
       let ticket;
       if (attachment) {
         const formData = new FormData();
@@ -81,17 +84,17 @@ export default function CreateTicket() {
         formData.append('description', form.description);
         formData.append('category', form.category);
         formData.append('priority', form.priority);
-        formData.append('customer_id', user?.id || 'demo-user');
-        formData.append('customer_name', user?.name || 'Demo User');
-        formData.append('customer_email', user?.email || 'demo@example.com');
+        formData.append('customer_id', user.id);
+        formData.append('customer_name', user.name);
+        formData.append('customer_email', user.email);
         formData.append('attachment', attachment);
         ticket = await api.tickets.createWithPdf(formData);
       } else {
         ticket = await api.tickets.create({
           ...form,
-          customer_id: user?.id || 'demo-user',
-          customer_name: user?.name || 'Demo User',
-          customer_email: user?.email || 'demo@example.com',
+          customer_id: user.id,
+          customer_name: user.name,
+          customer_email: user.email,
         });
       }
       navigate(`/tickets/${ticket.id}`);
@@ -105,7 +108,7 @@ export default function CreateTicket() {
   const isImage = attachment && isImageType(attachment.type);
 
   return (
-    <div className="p-6 lg:p-8 max-w-3xl mx-auto space-y-6">
+    <div className="p-5 lg:p-6 max-w-3xl mx-auto space-y-5">
       <PageHeader
         title="Create Ticket"
         subtitle="Describe your issue and our AI will help find a solution"
@@ -119,7 +122,7 @@ export default function CreateTicket() {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="card p-6"
+        className="card p-5"
       >
         <form onSubmit={handleSubmit} className="space-y-5">
           {error && (

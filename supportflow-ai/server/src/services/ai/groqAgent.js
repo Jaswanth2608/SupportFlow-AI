@@ -3,7 +3,7 @@
  *
  * Gathers ticket context with existing backend tools, then makes a single
  * Groq chat-completions call for structured JSON. Same normalized shape as
- * Gemini / Ollama agents. Does not mutate ticket lifecycle status.
+ * Ollama / Gemini. Does not mutate ticket lifecycle status.
  */
 
 import Groq from 'groq-sdk';
@@ -59,13 +59,75 @@ IMPORTANT RULES:
 - confidence must be a number between 0 and 1
 - sentiment.score must be a number between -1 and 1`;
 
+function groqErrorDetails(err) {
+  if (!err || typeof err !== 'object') {
+    return { raw: String(err) };
+  }
+
+  const nested = err.error && typeof err.error === 'object' ? err.error : null;
+  const response = err.response && typeof err.response === 'object' ? err.response : null;
+  let parsedFromMessage = null;
+  if (typeof err.message === 'string') {
+    const jsonStart = err.message.indexOf('{');
+    if (jsonStart >= 0) {
+      try {
+        parsedFromMessage = JSON.parse(err.message.slice(jsonStart));
+      } catch {
+        parsedFromMessage = null;
+      }
+    }
+  }
+  const parsedError = parsedFromMessage?.error && typeof parsedFromMessage.error === 'object'
+    ? parsedFromMessage.error
+    : parsedFromMessage;
+  const body = response?.data ?? response?.body ?? err.body ?? nested ?? parsedError;
+
+  return {
+    name: err.name || null,
+    message: err.message || null,
+    status: err.status ?? err.statusCode ?? nested?.status ?? response?.status ?? null,
+    code: err.code ?? nested?.code ?? parsedError?.code ?? err.cause?.code ?? null,
+    type: err.type ?? nested?.type ?? parsedError?.type ?? null,
+    errorMessage: nested?.message ?? parsedError?.message ?? null,
+    errorCode: nested?.code ?? parsedError?.code ?? null,
+    errorType: nested?.type ?? parsedError?.type ?? null,
+    causeMessage: err.cause?.message ?? null,
+    responseStatus: response?.status ?? null,
+    body: body && typeof body === 'object'
+      ? {
+        message: body.message ?? nested?.message ?? parsedError?.message ?? null,
+        code: body.code ?? nested?.code ?? parsedError?.code ?? null,
+        type: body.type ?? nested?.type ?? parsedError?.type ?? null,
+        failed_generation: body.failed_generation ?? nested?.failed_generation ?? null,
+      }
+      : (typeof body === 'string' ? body.slice(0, 2000) : null),
+  };
+}
+
+function logGroqApiFailure(err) {
+  const details = groqErrorDetails(err);
+  console.error('[GroqAgent] Groq API call failed', details);
+}
+
 function mapGroqError(err) {
   const status = err?.status || err?.statusCode || err?.error?.status;
+  const code = err?.code || err?.cause?.code;
+
   if (status === 429) {
     return new Error('AI service is temporarily busy. Please try again in a moment.');
   }
   if (status === 401 || status === 403) {
     return new Error('Groq is unavailable: the API key is invalid.');
+  }
+  if (
+    err?.name === 'AbortError'
+    || err?.name === 'APIConnectionTimeoutError'
+    || err?.name === 'APIConnectionError'
+    || code === 'ETIMEDOUT'
+    || code === 'ENOTFOUND'
+    || code === 'ECONNRESET'
+  ) {
+    return new Error('Groq request failed: network or timeout error.');
   }
   return new Error('Groq analysis failed. Please try again.');
 }
@@ -92,7 +154,7 @@ async function callGroqChat({ apiKey, model, userMessage }) {
       ],
     });
   } catch (err) {
-    console.error('[GroqAgent] Groq API call failed:', err.message);
+    logGroqApiFailure(err);
     throw mapGroqError(err);
   }
 

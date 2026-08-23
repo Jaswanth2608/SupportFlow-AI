@@ -1,8 +1,7 @@
 /**
  * Action Agent
  *
- * Executes approved AI actions on tickets.
- * Actions are logged to the ai_actions array for audit trail.
+ * Logs recommended actions to ai_actions. Does not change ticket status.
  *
  * IMPORTANT: This agent is idempotent — re-analyzing a ticket replaces
  * the last AI action entry rather than pushing duplicates.
@@ -28,6 +27,8 @@ export async function executeAction(ticketId, decision) {
       resolution: decision.resolution,
       suggestedResponse: decision.suggestedResponse,
       executedAt: new Date().toISOString(),
+      lifecycleMutated: false,
+      requiresHumanApproval: true,
     },
   };
 
@@ -40,15 +41,8 @@ export async function executeAction(ticketId, decision) {
     ai_resolution: decision.suggestedResponse,
   };
 
-  // If auto-resolve, update status
-  if (actionType === 'auto_resolve') {
-    setFields.status = 'resolved';
-  }
-
-  // If escalate, update status
-  if (actionType === 'escalate_to_agent') {
-    setFields.status = 'escalated';
-  }
+  // Analysis must never mutate ticket lifecycle status.
+  // Recommended actions are stored for a human agent to apply explicitly.
 
   // Idempotent action logging: replace the last AI action entry
   // instead of pushing a new one every time.

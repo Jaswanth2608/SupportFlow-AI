@@ -4,6 +4,15 @@ export function cn(...inputs) {
   return clsx(inputs);
 }
 
+export function actorPayload(user) {
+  return {
+    actor_id: user?.id || '',
+    actor_name: user?.name || '',
+    actor_role: user?.role || 'customer',
+    actor_email: user?.email || '',
+  };
+}
+
 export function formatDate(date) {
   return new Date(date).toLocaleDateString('en-US', {
     month: 'short',
@@ -23,19 +32,24 @@ export function formatDateTime(date) {
 }
 
 export function timeAgo(date) {
-  const seconds = Math.floor((new Date() - new Date(date)) / 1000);
-  const intervals = [
-    { label: 'y', seconds: 31536000 },
-    { label: 'mo', seconds: 2592000 },
-    { label: 'd', seconds: 86400 },
-    { label: 'h', seconds: 3600 },
-    { label: 'm', seconds: 60 },
-  ];
-  for (const { label, seconds: s } of intervals) {
-    const count = Math.floor(seconds / s);
-    if (count >= 1) return `${count}${label} ago`;
+  const then = new Date(date);
+  const now = new Date();
+  const seconds = Math.floor((now - then) / 1000);
+  if (seconds < 45) return 'Just now';
+  if (seconds < 3600) {
+    const m = Math.floor(seconds / 60);
+    return `${Math.max(1, m)}m ago`;
   }
-  return 'just now';
+  if (seconds < 86400) {
+    const h = Math.floor(seconds / 3600);
+    return `${h}h ago`;
+  }
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfThen = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+  const dayDiff = Math.round((startOfToday - startOfThen) / 86400000);
+  if (dayDiff === 1) return 'Yesterday';
+  if (dayDiff < 7) return `${dayDiff}d ago`;
+  return formatDate(then);
 }
 
 export function truncate(str, length = 100) {

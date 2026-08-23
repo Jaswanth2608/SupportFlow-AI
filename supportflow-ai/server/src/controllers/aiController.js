@@ -6,18 +6,17 @@
  * GET  /api/tickets/:id/analysis — retrieves stored analysis results
  */
 
-import { investigateTicket, investigateWithGemini, investigateWithOllama, investigateWithGroq } from '../services/ai/index.js';
+import {
+  investigateTicket,
+  investigateWithGemini,
+  investigateWithOllama,
+  investigateWithGroq,
+  resolveAiProvider,
+} from '../services/ai/index.js';
 import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
-
-function resolveAiProvider() {
-  const raw = (process.env.AI_PROVIDER || '').trim().toLowerCase();
-  if (raw === 'ollama' || raw === 'gemini' || raw === 'groq') return raw;
-  if (!raw) {
-    return process.env.GEMINI_API_KEY ? 'gemini' : 'rules';
-  }
-  throw new Error(`Unknown AI_PROVIDER "${process.env.AI_PROVIDER}". Use gemini, ollama, or groq.`);
-}
+import { buildActivity, systemActor } from '../utils/workflow.js';
+import { assertAssignedOwner } from '../utils/assignment.js';
 
 function mapLlmResult(llmResult, providerLabel) {
   return {
@@ -63,6 +62,13 @@ function mapLlmResult(llmResult, providerLabel) {
       decision: llmResult.decision,
       model: llmResult.model,
     } : undefined,
+    groqMeta: providerLabel === 'groq' ? {
+      toolsUsed: llmResult.toolsUsed,
+      agentState: llmResult.agentState,
+      intent: llmResult.intent,
+      decision: llmResult.decision,
+      model: llmResult.model,
+    } : undefined,
   };
 }
 
@@ -71,6 +77,7 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
   const previousAnalysis = ticket.ai_analysis;
   const hasPrevious = previousAnalysis && previousAnalysis.implemented === true;
   const { transformTicket } = await import('../utils/transform.js');
+  const publicMessage = 'AI service is temporarily busy. Please try again in a moment.';
 
   if (hasPrevious) {
     console.log(`[AI] Preserving previous analysis for ticket ${ticket._id}`);
@@ -79,7 +86,7 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
     return res.status(200).json({
       success: false,
       error: 'AI re-analysis failed',
-      message: err.message,
+      message: publicMessage,
       previousAnalysis: true,
       analysis: previousAnalysis,
       ticket: prevTicket,
@@ -89,7 +96,7 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
   return res.status(200).json({
     success: false,
     error: 'AI analysis failed',
-    message: err.message,
+    message: publicMessage,
     analysis: null,
     ticket: transformTicket(ticket),
   });
@@ -109,6 +116,7 @@ export async function analyzeTicket(req, res, next) {
     if (!ticket) {
       throw new AppError('Ticket not found', 404);
     }
+    assertAssignedOwner(ticket, req.user);
 
     let provider;
     try {
@@ -131,7 +139,7 @@ export async function analyzeTicket(req, res, next) {
         return respondWithProviderFailure(
           res,
           ticket,
-          new Error('Groq is unavailable: GROQ_API_KEY is not configured'),
+          new Error('GROQ_API_KEY is not configured'),
           'Groq unavailable'
         );
       }
@@ -139,7 +147,7 @@ export async function analyzeTicket(req, res, next) {
         return respondWithProviderFailure(
           res,
           ticket,
-          new Error('Groq is unavailable: GROQ_MODEL is not configured'),
+          new Error('GROQ_MODEL is not configured'),
           'Groq unavailable'
         );
       }
@@ -194,12 +202,32 @@ export async function analyzeTicket(req, res, next) {
       actionResult: results.result?.type !== 'escalation' ? results.result : null,
       ...(results.geminiMeta ? { gemini: results.geminiMeta } : {}),
       ...(results.ollamaMeta ? { ollama: results.ollamaMeta } : {}),
+      ...(results.groqMeta ? { groq: results.groqMeta } : {}),
     };
 
-    const { gemini: _geminiInternal, ollama: _ollamaInternal, ...persistableAnalysis } = flatAnalysis;
+    const { gemini: _geminiInternal, ollama: _ollamaInternal, groq: _groqInternal, ...persistableAnalysis } = flatAnalysis;
+    const statusBeforeAnalysis = ticket.status;
     await Ticket.findByIdAndUpdate(id, {
       $set: { ai_analysis: persistableAnalysis },
+      $push: {
+        activity: buildActivity({
+          type: 'ai_analysis_completed',
+          actor: systemActor(),
+          message: persistableAnalysis.recommendedAction
+            ? `AI analysis completed (recommended: ${persistableAnalysis.recommendedAction})`
+            : 'AI analysis completed',
+          metadata: {
+            recommendedAction: persistableAnalysis.recommendedAction || null,
+            provider: results.provider || null,
+          },
+        }),
+      },
     });
+
+    const afterAnalysis = await Ticket.findById(id).select('status').lean();
+    if (afterAnalysis && afterAnalysis.status !== statusBeforeAnalysis) {
+      await Ticket.findByIdAndUpdate(id, { $set: { status: statusBeforeAnalysis } });
+    }
 
     const updatedTicket = await Ticket.findById(id).lean();
 
