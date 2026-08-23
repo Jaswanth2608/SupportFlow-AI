@@ -88,7 +88,7 @@ export function persistSessionToken(token) {
   }
 }
 
-function sessionToken() {
+export function getSessionToken() {
   if (memorySessionToken) return memorySessionToken;
   const stored = readStoredToken();
   if (stored) memorySessionToken = stored;
@@ -102,7 +102,7 @@ function buildHeaders(method, extraHeaders = {}) {
   if (hasBody && headers['Content-Type'] == null && headers['content-type'] == null) {
     headers['Content-Type'] = 'application/json';
   }
-  const token = sessionToken();
+  const token = getSessionToken();
   if (token && headers.Authorization == null && headers.authorization == null) {
     headers.Authorization = `Bearer ${token}`;
   }

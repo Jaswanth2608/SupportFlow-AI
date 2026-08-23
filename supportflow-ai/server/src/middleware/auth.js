@@ -5,32 +5,32 @@
 
 import User from '../models/User.js';
 import { AppError } from './errorHandler.js';
-import { readAccessToken, verifyUserToken } from '../utils/session.js';
+import { accessTokensFromRequest, verifyUserToken } from '../utils/session.js';
 import { isAgentRole } from '../utils/workflow.js';
 
 export async function authMiddleware(req, res, next) {
   try {
-    const token = readAccessToken(req);
-    if (!token) {
+    const tokens = accessTokensFromRequest(req);
+    if (tokens.length === 0) {
       req.user = null;
       return next();
     }
 
-    let payload;
-    try {
-      payload = verifyUserToken(token);
-    } catch {
-      req.user = null;
-      return next();
+    for (const token of tokens) {
+      let payload;
+      try {
+        payload = verifyUserToken(token);
+      } catch {
+        continue;
+      }
+      const user = await User.findById(payload.sub);
+      if (user) {
+        req.user = user;
+        return next();
+      }
     }
 
-    const user = await User.findById(payload.sub);
-    if (!user) {
-      req.user = null;
-      return next();
-    }
-
-    req.user = user;
+    req.user = null;
     next();
   } catch (err) {
     next(err);

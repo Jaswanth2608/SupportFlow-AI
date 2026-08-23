@@ -59,6 +59,18 @@ export function readAccessToken(req) {
   return req.cookies?.[COOKIE_NAME] || null;
 }
 
+export function accessTokensFromRequest(req) {
+  const tokens = [];
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (bearer) tokens.push(bearer);
+  }
+  const cookie = req.cookies?.[COOKIE_NAME];
+  if (cookie && !tokens.includes(cookie)) tokens.push(cookie);
+  return tokens;
+}
+
 export function clearSessionCookie(res) {
   const options = cookieOptions();
   res.clearCookie(COOKIE_NAME, {

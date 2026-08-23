@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import GoogleAuthButton from '../components/GoogleAuthButton';
 import { AuthLoadingScreen } from '../components/ProtectedRoute';
 import BrandMark from '../components/BrandMark';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -15,6 +16,10 @@ export default function Login() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const { signIn, signInWithGoogle, user, initialized } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    loadGoogleIdentity().catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
