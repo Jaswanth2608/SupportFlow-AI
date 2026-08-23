@@ -1,1 +1,4 @@
+# SPA fallback. Render also needs a Dashboard rewrite:
+# Source /*  Destination /index.html  Action Rewrite
 /*    /index.html   200
+

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation, Outlet, useNavigate } from 'react-router-dom';
+import { Link, useLocation, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard,
@@ -44,7 +44,6 @@ function pageTitle(pathname) {
 export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const isAgent = user?.role === 'agent' || user?.role === 'admin';
   const navItems = isAgent ? AGENT_NAV_ITEMS : NAV_ITEMS;
@@ -140,10 +139,7 @@ export default function DashboardLayout() {
               )}
             </AnimatePresence>
             <button
-              onClick={async () => {
-                await signOut();
-                navigate('/login');
-              }}
+              onClick={() => signOut()}
               className="p-1.5 rounded-md text-surface-500 hover:text-surface-200 hover:bg-surface-800 transition-colors"
               title="Sign out"
               aria-label="Sign out"
