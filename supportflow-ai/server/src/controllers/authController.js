@@ -2,7 +2,26 @@ import bcrypt from 'bcryptjs';
 import { OAuth2Client } from 'google-auth-library';
 import User from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { setSessionCookie, clearSessionCookie } from '../utils/session.js';
+import { issueSession, clearSessionCookie } from '../utils/session.js';
+
+function sendAuth(res, user, status = 200) {
+  const token = issueSession(res, user);
+  res.status(status).json({ user: publicUser(user), token });
+}
+
+async function googleProfileFromAccessToken(accessToken) {
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new AppError('Invalid Google access token', 401);
+  }
+  const profile = await res.json();
+  if (!profile?.email) {
+    throw new AppError('Google account email is required', 400);
+  }
+  return profile;
+}
 
 const SALT_ROUNDS = 10;
 
@@ -49,8 +68,7 @@ export async function signup(req, res, next) {
       provider: 'email',
     });
 
-    setSessionCookie(res, user);
-    res.status(201).json({ user: publicUser(user) });
+    sendAuth(res, user, 201);
   } catch (err) {
     if (err?.code === 11000) {
       return next(new AppError('An account with this email already exists', 409));
@@ -77,8 +95,7 @@ export async function login(req, res, next) {
       throw new AppError('Invalid email or password', 401);
     }
 
-    setSessionCookie(res, user);
-    res.json({ user: publicUser(user) });
+    sendAuth(res, user);
   } catch (err) {
     next(err);
   }
@@ -128,8 +145,7 @@ export async function updateMe(req, res, next) {
     }
 
     await user.save();
-    setSessionCookie(res, user);
-    res.json({ user: publicUser(user) });
+    sendAuth(res, user);
   } catch (err) {
     next(err);
   }
@@ -143,20 +159,24 @@ export async function googleLogin(req, res, next) {
     }
 
     const idToken = req.body.idToken || req.body.credential;
-    if (!idToken) {
-      throw new AppError('Google ID token is required', 400);
-    }
-
-    const client = new OAuth2Client(clientId);
+    const accessToken = req.body.accessToken;
     let payload;
-    try {
-      const ticket = await client.verifyIdToken({
-        idToken,
-        audience: clientId,
-      });
-      payload = ticket.getPayload();
-    } catch {
-      throw new AppError('Invalid Google ID token', 401);
+
+    if (idToken) {
+      const client = new OAuth2Client(clientId);
+      try {
+        const ticket = await client.verifyIdToken({
+          idToken,
+          audience: clientId,
+        });
+        payload = ticket.getPayload();
+      } catch {
+        throw new AppError('Invalid Google ID token', 401);
+      }
+    } else if (accessToken) {
+      payload = await googleProfileFromAccessToken(accessToken);
+    } else {
+      throw new AppError('Google ID token is required', 400);
     }
 
     if (!payload?.email) {
@@ -186,8 +206,7 @@ export async function googleLogin(req, res, next) {
       await user.save();
     }
 
-    setSessionCookie(res, user);
-    res.json({ user: publicUser(user) });
+    sendAuth(res, user);
   } catch (err) {
     next(err);
   }

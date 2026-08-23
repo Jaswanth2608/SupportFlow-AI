@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../services/api';
-import { requestGoogleIdToken } from '../lib/googleIdentity';
+import { api, persistSessionToken } from '../services/api';
+import { requestGoogleSignIn } from '../lib/googleIdentity';
 
 const AuthContext = createContext(null);
 
@@ -30,6 +30,7 @@ export function AuthProvider({ children }) {
     setLoading(true);
     try {
       const data = await api.auth.login({ email, password });
+      persistSessionToken(data.token);
       setUser(data.user);
       return data.user;
     } finally {
@@ -46,6 +47,7 @@ export function AuthProvider({ children }) {
         name: metadata.name,
         role: metadata.role,
       });
+      persistSessionToken(data.token);
       setUser(data.user);
       return data.user;
     } finally {
@@ -58,17 +60,20 @@ export function AuthProvider({ children }) {
     if (!clientId) {
       throw new Error('Google sign-in is not configured. Add VITE_GOOGLE_CLIENT_ID.');
     }
-    const idToken = await requestGoogleIdToken(clientId);
+    const googleAuth = await requestGoogleSignIn(clientId);
     const data = await api.auth.google({
-      idToken,
+      idToken: googleAuth.idToken,
+      accessToken: googleAuth.accessToken,
       role: intendedRole || undefined,
     });
+    persistSessionToken(data.token);
     setUser(data.user);
     return data.user;
   }, []);
 
   const completeRoleSelection = useCallback(async (role) => {
     const data = await api.auth.updateMe({ role });
+    persistSessionToken(data.token);
     setUser(data.user);
     return data.user;
   }, []);
@@ -79,6 +84,7 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.error('Logout failed:', err);
     } finally {
+      persistSessionToken(null);
       setUser(null);
       navigate('/login', { replace: true });
     }

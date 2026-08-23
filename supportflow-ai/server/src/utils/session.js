@@ -35,11 +35,28 @@ export function cookieOptions() {
     secure: isProd,
     path: '/',
     maxAge: SEVEN_DAYS_MS,
+    ...(isProd ? { partitioned: true } : {}),
   };
 }
 
 export function setSessionCookie(res, user) {
   res.cookie(COOKIE_NAME, signUserToken(user), cookieOptions());
+}
+
+/** Cookie for browsers that allow cross-site cookies, plus a JWT for Authorization. */
+export function issueSession(res, user) {
+  const token = signUserToken(user);
+  res.cookie(COOKIE_NAME, token, cookieOptions());
+  return token;
+}
+
+export function readAccessToken(req) {
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return req.cookies?.[COOKIE_NAME] || null;
 }
 
 export function clearSessionCookie(res) {
