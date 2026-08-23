@@ -30,7 +30,7 @@ export function AuthProvider({ children }) {
     setLoading(true);
     try {
       const data = await api.auth.login({ email, password });
-      persistSessionToken(data.token);
+      if (data.token) persistSessionToken(data.token);
       setUser(data.user);
       return data.user;
     } finally {
@@ -47,7 +47,7 @@ export function AuthProvider({ children }) {
         name: metadata.name,
         role: metadata.role,
       });
-      persistSessionToken(data.token);
+      if (data.token) persistSessionToken(data.token);
       setUser(data.user);
       return data.user;
     } finally {
@@ -66,14 +66,14 @@ export function AuthProvider({ children }) {
       accessToken: googleAuth.accessToken,
       role: intendedRole || undefined,
     });
-    persistSessionToken(data.token);
+    if (data.token) persistSessionToken(data.token);
     setUser(data.user);
     return data.user;
   }, []);
 
   const completeRoleSelection = useCallback(async (role) => {
     const data = await api.auth.updateMe({ role });
-    persistSessionToken(data.token);
+    if (data.token) persistSessionToken(data.token);
     setUser(data.user);
     return data.user;
   }, []);
