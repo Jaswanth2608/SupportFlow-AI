@@ -148,7 +148,7 @@ export const api = {
     get: (id) => request(`/tickets/${id}`),
     create: (data) => request('/tickets', { method: 'POST', body: JSON.stringify(data) }),
     createWithPdf: (formData) => {
-      const url = `${BASE_URL}/tickets`;
+      const url = `${apiBase()}/tickets`;
       return fetch(url, { method: 'POST', credentials: 'include', body: formData })
         .then(async (response) => {
           if (!response.ok) {
