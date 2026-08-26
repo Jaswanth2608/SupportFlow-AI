@@ -17,7 +17,7 @@ import { errorHandler, notFound } from './middleware/errorHandler.js';
 const app = express();
 const PORT = process.env.PORT || 5000;
 const isProd = process.env.NODE_ENV === 'production';
-const PRODUCTION_FRONTEND_ORIGIN = 'https://supportflow-ai-jmb.vercel.app';
+const PRODUCTION_FRONTEND_ORIGIN = 'https://supportflow-ai-5c7t.onrender.com';
 
 if (isProd) {
   app.set('trust proxy', 1);
