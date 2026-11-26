@@ -3,13 +3,23 @@
  *
  * Gathers ticket context from existing backend tools, then makes a single
  * Ollama /api/chat call for structured analysis. No multi-round tool loop.
+ *
+ * OLLAMA_BASE_URL must be reachable from wherever this server runs: a deployed
+ * backend cannot reach a developer machine's http://127.0.0.1:11434.
  */
 
 import { executeTool } from './tools.js';
 import { parseAgentOutput, validateOutput } from './agentOutput.js';
+import {
+  createProviderError,
+  isRetryableStatus,
+  retryDelayMs,
+  sleep,
+} from './providerError.js';
 
 const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
 const DEFAULT_OLLAMA_MODEL = 'llama3.1';
+const MAX_RETRIES = 1;
 
 const SYSTEM_PROMPT = `You are an expert AI customer support agent for SupportFlow AI.
 You analyze support tickets using the context provided and make intelligent support decisions.
@@ -70,9 +80,16 @@ async function assertOllamaAvailable({ baseUrl, model }) {
     }
     tagsPayload = await tagsRes.json();
   } catch (err) {
-    throw new Error(
-      `Ollama is unavailable at ${baseUrl}: ${err.message}. Start Ollama and pull the model with: ollama pull ${model}`
-    );
+    throw createProviderError({
+      message: `Ollama is unavailable at ${baseUrl}: ${err.message}. Start Ollama and pull the model with: ollama pull ${model}`,
+      code: 'ai_provider_unreachable',
+      httpStatus: 503,
+      provider: 'ollama',
+      model,
+      retryable: true,
+      timeout: err?.name === 'TimeoutError' || err?.name === 'AbortError',
+      cause: err,
+    });
   }
 
   const installed = (tagsPayload.models || []).map((m) => m.name);
@@ -84,48 +101,130 @@ async function assertOllamaAvailable({ baseUrl, model }) {
 
   if (!found) {
     const list = installed.length ? installed.join(', ') : 'none';
-    throw new Error(
-      `Ollama is running at ${baseUrl}, but model "${model}" is not available. Installed models: ${list}. Run: ollama pull ${model}`
-    );
+    throw createProviderError({
+      message: `Ollama is running at ${baseUrl}, but model "${model}" is not available. Installed models: ${list}. Run: ollama pull ${model}`,
+      code: 'ai_model_unavailable',
+      httpStatus: 502,
+      provider: 'ollama',
+      model,
+      cause: null,
+    });
   }
 }
 
 async function callOllamaChat({ baseUrl, model, userMessage }) {
-  console.log(`[OllamaAgent] Analysis API call POST ${baseUrl}/api/chat model=${model}`);
-  let response;
-  try {
-    response = await fetch(`${baseUrl}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({
+  let attempt = 0;
+  const attempts = MAX_RETRIES + 1;
+
+  while (attempt < attempts) {
+    attempt += 1;
+    const startedAt = Date.now();
+    console.log(`[OllamaAgent] Analysis API call POST ${baseUrl}/api/chat model=${model} attempt=${attempt}/${attempts}`);
+
+    let response;
+    try {
+      response = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(120000),
+        body: JSON.stringify({
+          model,
+          stream: false,
+          format: 'json',
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: userMessage },
+          ],
+          options: {
+            temperature: 0.2,
+          },
+        }),
+      });
+    } catch (err) {
+      const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      console.error('[OllamaAgent] Ollama API call failed', {
+        provider: 'ollama',
         model,
-        stream: false,
-        format: 'json',
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userMessage },
-        ],
-        options: {
-          temperature: 0.2,
-        },
-      }),
-    });
-  } catch (err) {
-    throw new Error(`Ollama request failed at ${baseUrl}: ${err.message}`);
+        attempt,
+        httpStatus: 'n/a',
+        timeout,
+        elapsedMs: Date.now() - startedAt,
+        error: err?.message || String(err),
+      });
+      if (attempt < attempts) {
+        const waitMs = retryDelayMs(attempt);
+        console.warn(`[OllamaAgent] Retrying in ${waitMs}ms (network/timeout)`);
+        await sleep(waitMs);
+        continue;
+      }
+      throw createProviderError({
+        message: `Ollama request failed at ${baseUrl}: ${err.message}`,
+        code: timeout ? 'ai_provider_timeout' : 'ai_provider_unreachable',
+        httpStatus: timeout ? 504 : 503,
+        provider: 'ollama',
+        model,
+        retryable: true,
+        timeout,
+        cause: err,
+      });
+    }
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      console.error('[OllamaAgent] Ollama API call failed', {
+        provider: 'ollama',
+        model,
+        attempt,
+        httpStatus: response.status,
+        elapsedMs: Date.now() - startedAt,
+        error: body.slice(0, 300),
+      });
+      if (isRetryableStatus(response.status) && attempt < attempts) {
+        const waitMs = retryDelayMs(attempt);
+        console.warn(`[OllamaAgent] Retrying in ${waitMs}ms (HTTP ${response.status})`);
+        await sleep(waitMs);
+        continue;
+      }
+      throw createProviderError({
+        message: `Ollama chat failed (HTTP ${response.status}): ${body.slice(0, 300)}`,
+        code: response.status === 429 ? 'ai_rate_limited' : 'ai_provider_error',
+        httpStatus: response.status === 429 ? 503 : 502,
+        provider: 'ollama',
+        model,
+        retryable: isRetryableStatus(response.status),
+        upstreamStatus: response.status,
+      });
+    }
+
+    const payload = await response.json();
+    const content = payload?.message?.content;
+    if (!content || typeof content !== 'string') {
+      console.error('[OllamaAgent] Ollama API call failed', {
+        provider: 'ollama',
+        model,
+        attempt,
+        httpStatus: response.status,
+        elapsedMs: Date.now() - startedAt,
+        error: 'empty analysis response',
+      });
+      throw createProviderError({
+        message: 'Ollama returned an empty analysis response',
+        code: 'ai_empty_response',
+        httpStatus: 502,
+        provider: 'ollama',
+        model,
+      });
+    }
+    return content;
   }
 
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error(`Ollama chat failed (HTTP ${response.status}): ${body.slice(0, 300)}`);
-  }
-
-  const payload = await response.json();
-  const content = payload?.message?.content;
-  if (!content || typeof content !== 'string') {
-    throw new Error('Ollama returned an empty analysis response');
-  }
-  return content;
+  throw createProviderError({
+    message: 'Ollama request exhausted all retry attempts',
+    code: 'ai_provider_error',
+    httpStatus: 503,
+    provider: 'ollama',
+    model,
+  });
 }
 
 function buildUserPrompt({ ticketId, ticketInfo, knowledge, similarTickets, customerHistory }) {
@@ -193,7 +292,13 @@ export async function investigateWithOllama(ticketId) {
   const validation = validateOutput(parsed);
   if (!validation.valid) {
     console.error(`[OllamaAgent] Output validation failed:`, validation.errors);
-    throw new Error(`Ollama output validation failed: ${validation.errors.join('; ')}`);
+    throw createProviderError({
+      message: `Ollama output validation failed: ${validation.errors.join('; ')}`,
+      code: 'ai_invalid_response',
+      httpStatus: 502,
+      provider: 'ollama',
+      model,
+    });
   }
   console.log(`[OllamaAgent] Validation passed`);
 

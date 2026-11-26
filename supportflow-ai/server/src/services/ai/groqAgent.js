@@ -4,16 +4,148 @@
  * Gathers ticket context with existing backend tools, then makes a single
  * Groq chat-completions call for structured JSON. Same normalized shape as
  * Ollama / Gemini. Does not mutate ticket lifecycle status.
+ *
+ * Model safety: GROQ_MODEL is respected, but Groq retires model names often.
+ * When the configured model is not served to this API key, the agent logs a
+ * warning and falls back to an available model instead of failing the analysis
+ * with a generic "temporarily busy" error.
  */
 
 import Groq from 'groq-sdk';
 import { executeTool } from './tools.js';
 import { parseAgentOutput, validateOutput, extractAttachmentContext } from './agentOutput.js';
+import {
+  createProviderError,
+  isRetryableStatus,
+  retryDelayMs,
+  retryAfterMsFromHeaders,
+  sleep,
+} from './providerError.js';
+
+// Fallback order used only when the configured model is unavailable.
+const PREFERRED_GROQ_MODELS = [
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
+];
+
+const DEFAULT_GROQ_MODEL = PREFERRED_GROQ_MODELS[0];
+const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
+const REQUIRED_ENV_HINT = 'Set GROQ_API_KEY and GROQ_MODEL in the server environment.';
 
 function getGroqConfig() {
   const apiKey = (process.env.GROQ_API_KEY || '').trim();
   const model = (process.env.GROQ_MODEL || '').trim();
-  return { apiKey, model };
+  const timeoutMs = Number(process.env.GROQ_TIMEOUT_MS) || 60000;
+  const parsedRetries = Number(process.env.GROQ_MAX_RETRIES);
+  const maxRetries = Number.isFinite(parsedRetries)
+    ? Math.min(Math.max(Math.trunc(parsedRetries), 0), 4)
+    : 2;
+  return { apiKey, model, timeoutMs, maxRetries };
+}
+
+function createGroqClient(apiKey, timeoutMs) {
+  const baseURL = (process.env.GROQ_BASE_URL || '').trim();
+  return new Groq({
+    apiKey,
+    timeout: timeoutMs,
+    // Retries are handled here so they can be bounded, logged and back-off aware.
+    maxRetries: 0,
+    ...(baseURL ? { baseURL } : {}),
+  });
+}
+
+// ── Model availability ───────────────────────────────────────────
+
+let modelCache = { at: 0, ids: [] };
+const loggedModelWarnings = new Set();
+
+function warnOnce(key, message) {
+  if (loggedModelWarnings.has(key)) return;
+  loggedModelWarnings.add(key);
+  console.warn(message);
+}
+
+async function fetchAvailableModels(apiKey, timeoutMs) {
+  const now = Date.now();
+  if (modelCache.ids.length > 0 && now - modelCache.at < MODEL_CACHE_TTL_MS) {
+    return modelCache.ids;
+  }
+  const listed = await createGroqClient(apiKey, timeoutMs).models.list();
+  const ids = (Array.isArray(listed?.data) ? listed.data : [])
+    .map((m) => m?.id)
+    .filter(Boolean);
+  if (ids.length > 0) {
+    modelCache = { at: now, ids };
+  }
+  return ids;
+}
+
+/**
+ * Choose a Groq model that this API key can actually use.
+ *
+ * @param {Object} options
+ * @param {string} options.apiKey
+ * @param {string} [options.model]           Configured GROQ_MODEL
+ * @param {string[]} [options.availableModels] Test seam — skip the /models call
+ * @param {number} [options.timeoutMs]
+ * @returns {Promise<{ model: string, configured: string, fallback: boolean, available: string[] }>}
+ */
+export async function resolveGroqModel({
+  apiKey,
+  model = (process.env.GROQ_MODEL || '').trim(),
+  availableModels,
+  timeoutMs = Number(process.env.GROQ_TIMEOUT_MS) || 60000,
+} = {}) {
+  const configured = (model || '').trim();
+  const envFallbacks = (process.env.GROQ_MODEL_FALLBACKS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const preferred = [...new Set([...envFallbacks, ...PREFERRED_GROQ_MODELS])];
+
+  let available = [];
+  try {
+    available = availableModels
+      || (apiKey ? await fetchAvailableModels(apiKey, timeoutMs) : []);
+  } catch (err) {
+    // Cannot validate the catalog — use the configured model and let the
+    // chat call surface the real provider error.
+    const chosen = configured || DEFAULT_GROQ_MODEL;
+    warnOnce(
+      `list-failed:${chosen}`,
+      `[GroqAgent] Could not list Groq models (${err?.message || 'unknown error'}); using model "${chosen}" without availability check.`
+    );
+    return { model: chosen, configured, fallback: false, available: [] };
+  }
+
+  if (available.length === 0) {
+    const chosen = configured || DEFAULT_GROQ_MODEL;
+    return { model: chosen, configured, fallback: false, available };
+  }
+
+  if (configured && available.includes(configured)) {
+    return { model: configured, configured, fallback: false, available };
+  }
+
+  const fallback = preferred.find((candidate) => available.includes(candidate));
+  if (fallback) {
+    warnOnce(
+      `fallback:${configured}->${fallback}`,
+      `[GroqAgent] GROQ_MODEL "${configured || '(unset)'}" is not available to this Groq API key. `
+      + `Falling back to "${fallback}". Update GROQ_MODEL (available: ${available.join(', ')}) to silence this warning.`
+    );
+    return { model: fallback, configured, fallback: true, available };
+  }
+
+  const chosen = configured || available[0] || DEFAULT_GROQ_MODEL;
+  warnOnce(
+    `no-preferred:${chosen}`,
+    `[GroqAgent] None of the preferred fallback models are available; trying "${chosen}". Available: ${available.join(', ')}`
+  );
+  return { model: chosen, configured, fallback: false, available };
 }
 
 const SYSTEM_PROMPT = `You are an expert AI customer support agent for SupportFlow AI.
@@ -59,110 +191,332 @@ IMPORTANT RULES:
 - confidence must be a number between 0 and 1
 - sentiment.score must be a number between -1 and 1`;
 
-function groqErrorDetails(err) {
+// ── Error inspection ─────────────────────────────────────────────
+
+function parseJsonFromMessage(message) {
+  if (typeof message !== 'string') return null;
+  const start = message.indexOf('{');
+  if (start < 0) return null;
+  try {
+    return JSON.parse(message.slice(start));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Flatten a Groq SDK error into a structured description.
+ * groq-sdk v1 throws plain Errors whose message is `404 {"error":{...}}`,
+ * so the status/code/body must be recovered from the message text too.
+ */
+function describeGroqError(err) {
   if (!err || typeof err !== 'object') {
-    return { raw: String(err) };
+    return { status: null, code: null, type: null, message: String(err), name: null, body: null };
   }
 
   const nested = err.error && typeof err.error === 'object' ? err.error : null;
   const response = err.response && typeof err.response === 'object' ? err.response : null;
-  let parsedFromMessage = null;
-  if (typeof err.message === 'string') {
-    const jsonStart = err.message.indexOf('{');
-    if (jsonStart >= 0) {
-      try {
-        parsedFromMessage = JSON.parse(err.message.slice(jsonStart));
-      } catch {
-        parsedFromMessage = null;
-      }
-    }
+  const fromMessage = parseJsonFromMessage(err.message);
+  const bodyCandidate = nested
+    || (fromMessage?.error && typeof fromMessage.error === 'object' ? fromMessage.error : null)
+    || fromMessage
+    || response?.data
+    || response?.body
+    || err.body
+    || null;
+
+  const rawStatus = err.status ?? err.statusCode ?? nested?.status ?? response?.status ?? null;
+  let status = rawStatus == null || rawStatus === '' ? null : Number(rawStatus);
+  if (!Number.isFinite(status)) status = null;
+  if (status == null && typeof err.message === 'string') {
+    const prefix = err.message.match(/^(\d{3})\b/);
+    if (prefix) status = Number(prefix[1]);
   }
-  const parsedError = parsedFromMessage?.error && typeof parsedFromMessage.error === 'object'
-    ? parsedFromMessage.error
-    : parsedFromMessage;
-  const body = response?.data ?? response?.body ?? err.body ?? nested ?? parsedError;
+
+  const code = err.code
+    ?? nested?.code
+    ?? bodyCandidate?.code
+    ?? err.cause?.code
+    ?? null;
+  const type = err.type ?? nested?.type ?? bodyCandidate?.type ?? null;
+  const providerMessage = nested?.message
+    ?? bodyCandidate?.message
+    ?? null;
+  const retryAfterMs = retryAfterMsFromHeaders(err.headers)
+    ?? retryAfterMsFromHeaders(response?.headers);
 
   return {
     name: err.name || null,
-    message: err.message || null,
-    status: err.status ?? err.statusCode ?? nested?.status ?? response?.status ?? null,
-    code: err.code ?? nested?.code ?? parsedError?.code ?? err.cause?.code ?? null,
-    type: err.type ?? nested?.type ?? parsedError?.type ?? null,
-    errorMessage: nested?.message ?? parsedError?.message ?? null,
-    errorCode: nested?.code ?? parsedError?.code ?? null,
-    errorType: nested?.type ?? parsedError?.type ?? null,
-    causeMessage: err.cause?.message ?? null,
-    responseStatus: response?.status ?? null,
-    body: body && typeof body === 'object'
-      ? {
-        message: body.message ?? nested?.message ?? parsedError?.message ?? null,
-        code: body.code ?? nested?.code ?? parsedError?.code ?? null,
-        type: body.type ?? nested?.type ?? parsedError?.type ?? null,
-        failed_generation: body.failed_generation ?? nested?.failed_generation ?? null,
-      }
-      : (typeof body === 'string' ? body.slice(0, 2000) : null),
+    message: typeof err.message === 'string' ? err.message.slice(0, 1000) : null,
+    status,
+    code: code ? String(code) : null,
+    type: type || null,
+    providerMessage: providerMessage ? String(providerMessage).slice(0, 1000) : null,
+    retryAfterMs,
+    body: bodyCandidate ? { message: providerMessage, code: code ?? null, type: type ?? null } : null,
   };
 }
 
-function logGroqApiFailure(err) {
-  const details = groqErrorDetails(err);
-  console.error('[GroqAgent] Groq API call failed', details);
+function isTimeoutOrNetworkError(details) {
+  const name = details.name || '';
+  const code = (details.code || '').toUpperCase();
+  const text = `${details.message || ''} ${details.providerMessage || ''}`;
+  const timeout = name === 'AbortError'
+    || name === 'APIConnectionTimeoutError'
+    || code === 'ETIMEDOUT'
+    || code === 'UND_ERR_CONNECT_TIMEOUT'
+    || /timed?\s?out|timeout/i.test(text);
+  const network = name === 'APIConnectionError'
+    || ['ENOTFOUND', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'UND_ERR_SOCKET'].includes(code)
+    || /fetch failed|socket hang up|network error/i.test(text);
+  return { timeout, network };
 }
 
-function mapGroqError(err) {
-  const status = err?.status || err?.statusCode || err?.error?.status;
-  const code = err?.code || err?.cause?.code;
+/**
+ * Classify a Groq failure into a stable code + retry decision + HTTP status.
+ * Exported so provider error handling can be verified without live failures.
+ */
+export function classifyGroqError(err) {
+  if (err?.isProviderError) {
+    return {
+      code: err.code || 'ai_provider_error',
+      status: err.upstreamStatus ?? null,
+      httpStatus: err.httpStatus || 502,
+      retryable: Boolean(err.retryable),
+      retryAfterMs: err.retryAfterMs ?? null,
+      timeout: Boolean(err.timeout),
+      detail: err.message,
+    };
+  }
+
+  const details = describeGroqError(err);
+  const { timeout, network } = isTimeoutOrNetworkError(details);
+  const status = details.status;
+  const code = details.code || '';
+  const loweredCode = code.toLowerCase();
+  const text = `${details.providerMessage || ''} ${details.message || ''}`.toLowerCase();
+
+  if (timeout) {
+    return {
+      code: 'ai_provider_timeout',
+      status,
+      httpStatus: 504,
+      retryable: true,
+      retryAfterMs: details.retryAfterMs,
+      timeout: true,
+      detail: `Groq request timed out${details.message ? `: ${details.message}` : ''}`,
+    };
+  }
+
+  if (network) {
+    return {
+      code: 'ai_provider_unreachable',
+      status,
+      httpStatus: 503,
+      retryable: true,
+      retryAfterMs: details.retryAfterMs,
+      timeout: false,
+      detail: `Groq is unreachable${details.message ? `: ${details.message}` : ''}`,
+    };
+  }
+
+  if (status === 401 || status === 403) {
+    return {
+      code: 'ai_provider_auth_failed',
+      status,
+      httpStatus: 502,
+      retryable: false,
+      timeout: false,
+      detail: `Groq rejected the API key (HTTP ${status}): ${details.providerMessage || details.message || 'unauthorized'}. ${REQUIRED_ENV_HINT}`,
+    };
+  }
+
+  if (status === 404 || loweredCode === 'model_not_found' || /does not exist|do not have access/.test(text)) {
+    return {
+      code: 'ai_model_unavailable',
+      status,
+      httpStatus: 502,
+      retryable: false,
+      timeout: false,
+      detail: `Groq model is unavailable (HTTP ${status ?? 'n/a'}): ${details.providerMessage || details.message || 'model not found'}. ${REQUIRED_ENV_HINT}`,
+    };
+  }
 
   if (status === 429) {
-    return new Error('AI service is temporarily busy. Please try again in a moment.');
+    return {
+      code: 'ai_rate_limited',
+      status,
+      httpStatus: 503,
+      retryable: true,
+      retryAfterMs: details.retryAfterMs,
+      timeout: false,
+      detail: `Groq rate limit/quotas hit (HTTP 429): ${details.providerMessage || details.message || ''}`.trim(),
+    };
   }
-  if (status === 401 || status === 403) {
-    return new Error('Groq is unavailable: the API key is invalid.');
+
+  if (status === 413 || /context_length_exceeded|too large|request too large/.test(text)) {
+    return {
+      code: 'ai_request_too_large',
+      status,
+      httpStatus: 502,
+      retryable: false,
+      timeout: false,
+      detail: `Groq rejected the analysis payload as too large (HTTP ${status ?? 'n/a'}): ${details.providerMessage || details.message || ''}`.trim(),
+    };
   }
-  if (
-    err?.name === 'AbortError'
-    || err?.name === 'APIConnectionTimeoutError'
-    || err?.name === 'APIConnectionError'
-    || code === 'ETIMEDOUT'
-    || code === 'ENOTFOUND'
-    || code === 'ECONNRESET'
-  ) {
-    return new Error('Groq request failed: network or timeout error.');
+
+  if (Number.isFinite(status) && status >= 500) {
+    return {
+      code: 'ai_provider_unavailable',
+      status,
+      httpStatus: 503,
+      retryable: true,
+      retryAfterMs: details.retryAfterMs,
+      timeout: false,
+      detail: `Groq service error (HTTP ${status}): ${details.providerMessage || details.message || ''}`.trim(),
+    };
   }
-  return new Error('Groq analysis failed. Please try again.');
+
+  if (Number.isFinite(status) && status >= 400) {
+    return {
+      code: 'ai_provider_bad_request',
+      status,
+      httpStatus: 502,
+      retryable: isRetryableStatus(status),
+      retryAfterMs: details.retryAfterMs,
+      timeout: false,
+      detail: `Groq request rejected (HTTP ${status}): ${details.providerMessage || details.message || ''}`.trim(),
+    };
+  }
+
+  return {
+    code: 'ai_provider_error',
+    status,
+    httpStatus: 503,
+    retryable: false,
+    retryAfterMs: details.retryAfterMs,
+    timeout: false,
+    detail: `Groq request failed: ${details.providerMessage || details.message || 'unknown error'}`,
+  };
 }
 
-async function callGroqChat({ apiKey, model, userMessage }) {
-  const client = new Groq({
-    apiKey,
-    timeout: 60000,
-    maxRetries: 0,
+function logGroqFailure(classified, { model, attempt, attempts, elapsedMs }) {
+  const payload = {
+    provider: 'groq',
+    model,
+    attempt: `${attempt}/${attempts}`,
+    httpStatus: classified.status ?? 'n/a',
+    code: classified.code,
+    retryable: classified.retryable,
+    retryAfterMs: classified.retryAfterMs ?? null,
+    timeout: classified.timeout,
+    elapsedMs,
+    error: classified.detail,
+  };
+  console.error('[GroqAgent] Groq API call failed', payload);
+  return payload;
+}
+
+// ── Provider call ────────────────────────────────────────────────
+
+/**
+ * Single Groq chat-completions call with bounded retries and backoff.
+ * Exported for verification (retry/backoff and error classification).
+ */
+export async function callGroqChat({
+  apiKey,
+  model,
+  userMessage,
+  maxRetries = getGroqConfig().maxRetries,
+  timeoutMs = getGroqConfig().timeoutMs,
+}) {
+  const attempts = Math.max(1, Math.min(Math.trunc(maxRetries) + 1, 5));
+  let attempt = 0;
+
+  while (attempt < attempts) {
+    attempt += 1;
+    const startedAt = Date.now();
+    let completion;
+
+    try {
+      const client = createGroqClient(apiKey, timeoutMs);
+      console.log(`[GroqAgent] Analysis API call provider=groq model=${model} attempt=${attempt}/${attempts}`);
+      completion = await client.chat.completions.create({
+        model,
+        temperature: 0.2,
+        max_tokens: 4096,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: userMessage },
+        ],
+      });
+    } catch (err) {
+      const classified = classifyGroqError(err);
+      logGroqFailure(classified, { model, attempt, attempts, elapsedMs: Date.now() - startedAt });
+
+      if (classified.retryable && attempt < attempts) {
+        const waitMs = retryDelayMs(attempt, classified.retryAfterMs);
+        console.warn(
+          `[GroqAgent] Retrying in ${waitMs}ms (code=${classified.code}, HTTP ${classified.status ?? 'n/a'}, attempt ${attempt}/${attempts})`
+        );
+        await sleep(waitMs);
+        continue;
+      }
+
+      throw createProviderError({
+        message: classified.detail,
+        code: classified.code,
+        httpStatus: classified.httpStatus,
+        provider: 'groq',
+        model,
+        retryable: classified.retryable,
+        retryAfterMs: classified.retryAfterMs,
+        upstreamStatus: classified.status,
+        timeout: classified.timeout,
+        cause: err,
+      });
+    }
+
+    const choice = completion?.choices?.[0];
+    const elapsedMs = Date.now() - startedAt;
+
+    if (choice?.finish_reason === 'length') {
+      const detail = `Groq response was truncated before the analysis JSON completed (finish_reason=length, model=${model})`;
+      console.error('[GroqAgent] Groq API call failed', { provider: 'groq', model, attempt, elapsedMs, code: 'ai_response_truncated' });
+      throw createProviderError({
+        message: detail,
+        code: 'ai_response_truncated',
+        httpStatus: 502,
+        provider: 'groq',
+        model,
+      });
+    }
+
+    const content = choice?.message?.content;
+    if (!content || typeof content !== 'string') {
+      const detail = `Groq returned an empty analysis response (finish_reason=${choice?.finish_reason ?? 'n/a'}, model=${model})`;
+      console.error('[GroqAgent] Groq API call failed', { provider: 'groq', model, attempt, elapsedMs, code: 'ai_empty_response' });
+      throw createProviderError({
+        message: detail,
+        code: 'ai_empty_response',
+        httpStatus: 502,
+        provider: 'groq',
+        model,
+      });
+    }
+
+    console.log(`[GroqAgent] Analysis response received provider=groq model=${model} attempt=${attempt} elapsedMs=${elapsedMs} finish=${choice?.finish_reason ?? 'n/a'} chars=${content.length}`);
+    return content;
+  }
+
+  throw createProviderError({
+    message: 'Groq request exhausted all retry attempts',
+    code: 'ai_provider_error',
+    httpStatus: 503,
+    provider: 'groq',
+    model,
   });
-
-  console.log(`[GroqAgent] Analysis API call model=${model}`);
-
-  let completion;
-  try {
-    completion = await client.chat.completions.create({
-      model,
-      temperature: 0.2,
-      max_tokens: 2048,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userMessage },
-      ],
-    });
-  } catch (err) {
-    logGroqApiFailure(err);
-    throw mapGroqError(err);
-  }
-
-  const content = completion?.choices?.[0]?.message?.content;
-  if (!content || typeof content !== 'string') {
-    throw new Error('Groq returned an empty analysis response');
-  }
-  return content;
 }
 
 function buildUserPrompt({ ticketId, ticketInfo, knowledge, similarTickets, customerHistory, pdfContext }) {
@@ -183,6 +537,15 @@ ${JSON.stringify(similarTickets, null, 2)}
 ${JSON.stringify(customerHistory, null, 2)}`;
 }
 
+async function safeRetrieve(label, fn, fallback) {
+  try {
+    return await fn();
+  } catch (err) {
+    console.warn(`[GroqAgent] ${label} retrieval failed: ${err.message}`);
+    return fallback;
+  }
+}
+
 /**
  * Run a single-call Groq investigation for a ticket.
  *
@@ -190,12 +553,24 @@ ${JSON.stringify(customerHistory, null, 2)}`;
  * @returns {Object} Structured analysis result matching investigateWithOllama
  */
 export async function investigateWithGroq(ticketId) {
-  const { apiKey, model } = getGroqConfig();
+  const { apiKey, model, maxRetries, timeoutMs } = getGroqConfig();
   if (!apiKey) {
-    throw new Error('GROQ_API_KEY is not configured');
+    throw createProviderError({
+      message: 'GROQ_API_KEY is not configured',
+      code: 'ai_provider_misconfigured',
+      httpStatus: 503,
+      provider: 'groq',
+      hint: REQUIRED_ENV_HINT,
+    });
   }
   if (!model) {
-    throw new Error('GROQ_MODEL is not configured');
+    console.warn(`[GroqAgent] GROQ_MODEL is empty; resolving an available Groq model automatically. ${REQUIRED_ENV_HINT}`);
+  }
+
+  const resolved = await resolveGroqModel({ apiKey, model, timeoutMs });
+  const activeModel = resolved.model;
+  if (resolved.fallback) {
+    console.warn(`[GroqAgent] Using fallback model "${activeModel}" (configured: "${resolved.configured || '(unset)'}")`);
   }
 
   const ticket = await (await import('../../models/Ticket.js')).default.findById(ticketId).lean();
@@ -233,36 +608,50 @@ export async function investigateWithGroq(ticketId) {
     pdfContext,
   });
 
-  const rawOutput = await callGroqChat({ apiKey, model, userMessage });
+  const rawOutput = await callGroqChat({ apiKey, model: activeModel, userMessage, maxRetries, timeoutMs });
   console.log(`[GroqAgent] Raw output length=${rawOutput.length}`);
   const parsed = parseAgentOutput(rawOutput, ticket);
   console.log(`[GroqAgent] Parser succeeded (decision=${parsed.decision}, category=${parsed.category})`);
   const validation = validateOutput(parsed);
   if (!validation.valid) {
     console.error('[GroqAgent] Output validation failed:', validation.errors);
-    throw new Error(`Groq output validation failed: ${validation.errors.join('; ')}`);
+    throw createProviderError({
+      message: `Groq output validation failed: ${validation.errors.join('; ')}`,
+      code: 'ai_invalid_response',
+      httpStatus: 502,
+      provider: 'groq',
+      model: activeModel,
+    });
   }
   console.log('[GroqAgent] Validation passed');
 
   const { retrieveKnowledge } = await import('./knowledgeRetriever.js');
   const { retrieveTicketHistory } = await import('./ticketHistoryRetriever.js');
 
-  const knowledge = await retrieveKnowledge({
-    ticketId,
-    detectedCategory: parsed.category,
-    keywords: parsed.keywords,
-    summary: parsed.summary,
-    overallConfidence: parsed.confidence,
-  });
+  const knowledge = await safeRetrieve(
+    'knowledge',
+    () => retrieveKnowledge({
+      ticketId,
+      detectedCategory: parsed.category,
+      keywords: parsed.keywords,
+      summary: parsed.summary,
+      overallConfidence: parsed.confidence,
+    }),
+    { documents: [], totalResults: 0, implemented: true }
+  );
 
-  const history = await retrieveTicketHistory(ticketId, {
-    ticketId,
-    detectedCategory: parsed.category,
-    keywords: parsed.keywords,
-    summary: parsed.summary,
-    detectedPriority: parsed.priority,
-    overallConfidence: parsed.confidence,
-  });
+  const history = await safeRetrieve(
+    'ticket history',
+    () => retrieveTicketHistory(ticketId, {
+      ticketId,
+      detectedCategory: parsed.category,
+      keywords: parsed.keywords,
+      summary: parsed.summary,
+      detectedPriority: parsed.priority,
+      overallConfidence: parsed.confidence,
+    }),
+    { similarTickets: [], totalResults: 0, implemented: true }
+  );
 
   return {
     ticketId,
@@ -288,6 +677,8 @@ export async function investigateWithGroq(ticketId) {
     knowledge,
     history,
     provider: 'groq',
-    model,
+    model: activeModel,
+    modelFallback: resolved.fallback,
+    configuredModel: resolved.configured || null,
   };
 }

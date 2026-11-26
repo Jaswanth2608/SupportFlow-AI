@@ -18,6 +18,9 @@ import { GoogleGenAI } from '@google/genai';
 import { toolDeclarations, executeTool } from './tools.js';
 import { parseAgentOutput as parseGeminiOutput, validateOutput } from './agentOutput.js';
 
+// Gemini retires models over time; override with GEMINI_MODEL when needed.
+const DEFAULT_GEMINI_MODEL = 'gemini-3.7-flash';
+
 // ── Gemini Client ────────────────────────────────────────────────
 
 let genai = null;
@@ -136,7 +139,7 @@ Start by calling get_ticket to confirm the ticket details, then use other tools 
       loopCount++;
 
       const response = await client.models.generateContent({
-        model: 'gemini-3.7-flash',
+        model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
         contents: conversationHistory,
         config: {
           systemInstruction: SYSTEM_PROMPT,
@@ -190,7 +193,7 @@ Start by calling get_ticket to confirm the ticket details, then use other tools 
       });
 
       const finalResp = await client.models.generateContent({
-        model: 'gemini-3.7-flash',
+        model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
         contents: conversationHistory,
         config: {
           systemInstruction: SYSTEM_PROMPT,
