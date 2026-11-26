@@ -54,6 +54,27 @@ This repository nests the app under `supportflow-ai/`. Set Render **Root Directo
   - `JWT_SECRET`, `MONGODB_URI`, `GOOGLE_CLIENT_ID`
   - `AI_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL` (if using Groq)
 
+### AI analysis troubleshooting
+
+`POST /api/tickets/:id/analyze` answers `502`/`503`/`504` (never `200` with
+`success: false`) when the provider fails, and logs the provider, model, upstream
+HTTP status, provider message and elapsed time to the Render logs.
+
+`GROQ_MODEL` must be a model your Groq key can access. Groq retires model names
+regularly (for example `qwen/qwen3.6-27b` now returns `model_not_found`). List the
+models your key can use:
+
+```bash
+cd supportflow-ai/server && node test-groq-models.mjs
+```
+
+If `GROQ_MODEL` is no longer served, the agent logs a warning and falls back to an
+available model (`GROQ_MODEL_FALLBACKS`, default `openai/gpt-oss-120b`) instead of
+failing the analysis. Set `GROQ_MODEL` to an available model to keep it explicit.
+
+Ollama requires `OLLAMA_BASE_URL` to be reachable **from the server**: a Render
+backend cannot reach a local machine's `http://127.0.0.1:11434`.
+
 ### Google Cloud Console (OAuth 2.0 Web client)
 
 This app uses Google Identity Services (`google.accounts.id`) and sends an ID token to `POST /api/auth/google`. It does **not** use an OAuth redirect URI.
