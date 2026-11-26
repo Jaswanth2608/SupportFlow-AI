@@ -442,6 +442,37 @@ async function main() {
       `status=${storedViaApi.status}`
     );
 
+    // Provider failure on a ticket that has no stored analysis yet.
+    const noAnalysisId = await newTicket({
+      subject: 'Password reset link expires immediately',
+      description: 'The reset link in the email says it has expired the moment I open it. I need access to my account today.',
+      category: 'account',
+    });
+
+    const firstFailure = await withEnv(
+      { GROQ_API_KEY: 'gsk_invalid_key_for_verification' },
+      () => api('POST', `/api/tickets/${noAnalysisId}/analyze`, { token })
+    );
+    check(
+      'Failed first analysis returns a non-2xx status',
+      firstFailure.status >= 500 && firstFailure.status < 600 && firstFailure.json?.success === false,
+      `status=${firstFailure.status} code=${firstFailure.json?.code}`
+    );
+    check(
+      'Failed first analysis returns null analysis, previousAnalysis=false and the public message',
+      firstFailure.json?.analysis === null
+        && firstFailure.json?.previousAnalysis === false
+        && firstFailure.json?.error?.message === 'AI service is temporarily busy. Please try again in a moment.'
+        && typeof firstFailure.json?.ticket === 'object',
+      `analysis=${JSON.stringify(firstFailure.json?.analysis)} previous=${firstFailure.json?.previousAnalysis} message="${firstFailure.json?.error?.message || ''}"`
+    );
+    const noAnalysisRow = await Ticket.findById(noAnalysisId).lean();
+    check(
+      'Failed first analysis persists nothing and keeps the ticket status',
+      noAnalysisRow?.ai_analysis == null && noAnalysisRow?.status === 'in_progress',
+      `ai_analysis=${noAnalysisRow?.ai_analysis == null ? 'null' : 'present'} status=${noAnalysisRow?.status}`
+    );
+
     info('Last billing analysis', `${billingAnalysis?.detectedCategory} / ${billingAnalysis?.detectedPriority} / ${Math.round((billingAnalysis?.overallConfidence || 0) * 100)}% / ${billingAnalysis?.resolution}`);
     info('Last technical analysis', `${technicalAnalysis?.detectedCategory} / ${technicalAnalysis?.detectedPriority} / ${Math.round((technicalAnalysis?.overallConfidence || 0) * 100)}% / ${technicalAnalysis?.resolution}`);
   } catch (err) {
