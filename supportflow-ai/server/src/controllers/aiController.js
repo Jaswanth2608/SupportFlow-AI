@@ -17,6 +17,39 @@ import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { buildActivity, systemActor } from '../utils/workflow.js';
 import { assertAssignedOwner } from '../utils/assignment.js';
+import {
+  AI_PUBLIC_MESSAGE,
+  createProviderError,
+  httpStatusForProviderError,
+} from '../services/ai/providerError.js';
+
+// ── Duplicate request guard ──────────────────────────────────────
+// One investigation per ticket at a time. Entries are released in `finally`,
+// and stale entries (crashed/hung requests) expire so a ticket never locks.
+const inFlightAnalyses = new Map();
+const IN_FLIGHT_STALE_MS = 5 * 60 * 1000;
+
+function beginAnalysis(ticketId) {
+  const key = String(ticketId);
+  const existing = inFlightAnalyses.get(key);
+  if (existing && Date.now() - existing.startedAt < IN_FLIGHT_STALE_MS) {
+    return null;
+  }
+  const entry = { startedAt: Date.now() };
+  inFlightAnalyses.set(key, entry);
+  return entry;
+}
+
+function endAnalysis(ticketId, entry) {
+  const key = String(ticketId);
+  if (inFlightAnalyses.get(key) === entry) {
+    inFlightAnalyses.delete(key);
+  }
+}
+
+function hasStoredAnalysis(ticket) {
+  return Boolean(ticket?.ai_analysis) && ticket.ai_analysis.implemented === true;
+}
 
 function mapLlmResult(llmResult, providerLabel) {
   return {
@@ -68,36 +101,65 @@ function mapLlmResult(llmResult, providerLabel) {
       intent: llmResult.intent,
       decision: llmResult.decision,
       model: llmResult.model,
+      modelFallback: llmResult.modelFallback === true,
     } : undefined,
   };
 }
 
-async function respondWithProviderFailure(res, ticket, err, errorTitle) {
-  console.error(`[AI] ${errorTitle}:`, err.message);
-  const previousAnalysis = ticket.ai_analysis;
-  const hasPrevious = previousAnalysis && previousAnalysis.implemented === true;
-  const { transformTicket } = await import('../utils/transform.js');
-  const publicMessage = 'AI service is temporarily busy. Please try again in a moment.';
+/**
+ * Answer a failed analysis with a real HTTP status code.
+ *
+ * The JSON body keeps the previous field names (`success`, `analysis`,
+ * `previousAnalysis`, `ticket`) so the existing frontend keeps working; `error`
+ * is now an object with `message`/`code`/`status`, which is exactly what the
+ * API client reads when a response is not 2xx.
+ */
+async function respondWithProviderFailure(res, ticket, err, errorTitle, meta = {}) {
+  const status = httpStatusForProviderError(err, 503);
+  const code = err?.code || 'ai_provider_error';
+  const provider = meta.provider || err?.provider || 'unknown';
+  const model = meta.model || err?.model || null;
+  const storedAnalysis = ticket.ai_analysis;
+  const keepPrevious = hasStoredAnalysis(ticket);
 
-  if (hasPrevious) {
+  console.error('[AI] analysis failed', {
+    ticketId: String(ticket._id),
+    provider,
+    model,
+    httpStatus: status,
+    upstreamStatus: err?.upstreamStatus ?? err?.status ?? null,
+    code,
+    retryable: Boolean(err?.retryable),
+    timeout: Boolean(err?.timeout),
+    elapsedMs: meta.elapsedMs ?? null,
+    stage: errorTitle,
+    error: err?.message || String(err),
+  });
+
+  if (keepPrevious) {
     console.log(`[AI] Preserving previous analysis for ticket ${ticket._id}`);
-    const prevTicket = transformTicket(ticket);
-    prevTicket.ai_analysis = previousAnalysis;
-    return res.status(200).json({
-      success: false,
-      error: 'AI re-analysis failed',
-      message: publicMessage,
-      previousAnalysis: true,
-      analysis: previousAnalysis,
-      ticket: prevTicket,
-    });
   }
 
-  return res.status(200).json({
+  const retryAfterSeconds = Number.isFinite(Number(err?.retryAfterMs)) && Number(err.retryAfterMs) > 0
+    ? Math.ceil(Number(err.retryAfterMs) / 1000)
+    : null;
+  if (retryAfterSeconds) {
+    res.set('Retry-After', String(retryAfterSeconds));
+  }
+
+  const message = keepPrevious
+    ? 'AI re-analysis failed. Showing the previous analysis.'
+    : AI_PUBLIC_MESSAGE;
+
+  const { transformTicket } = await import('../utils/transform.js');
+  return res.status(status).json({
     success: false,
-    error: 'AI analysis failed',
-    message: publicMessage,
-    analysis: null,
+    error: { message, code, status },
+    message,
+    code,
+    provider,
+    analysis: keepPrevious ? storedAnalysis : null,
+    previousAnalysis: keepPrevious,
     ticket: transformTicket(ticket),
   });
 }
@@ -109,47 +171,68 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle) {
  * it directly without nested digging.
  */
 export async function analyzeTicket(req, res, next) {
-  try {
-    const { id } = req.params;
+  const { id } = req.params;
+  let inFlight = null;
 
+  try {
     const ticket = await Ticket.findById(id).lean();
     if (!ticket) {
       throw new AppError('Ticket not found', 404);
     }
     assertAssignedOwner(ticket, req.user);
 
+    inFlight = beginAnalysis(id);
+    if (!inFlight) {
+      console.warn(`[AI] Duplicate analyze request rejected for ticket ${id}`);
+      const { transformTicket } = await import('../utils/transform.js');
+      const message = 'An AI analysis is already running for this ticket.';
+      return res.status(409).json({
+        success: false,
+        error: { message, code: 'ai_analysis_in_progress', status: 409 },
+        message,
+        code: 'ai_analysis_in_progress',
+        analysis: hasStoredAnalysis(ticket) ? ticket.ai_analysis : null,
+        previousAnalysis: hasStoredAnalysis(ticket),
+        ticket: transformTicket(ticket),
+      });
+    }
+
+    const startedAt = Date.now();
+
     let provider;
     try {
       provider = resolveAiProvider();
     } catch (providerErr) {
-      return respondWithProviderFailure(res, ticket, providerErr, 'Invalid AI provider');
+      return respondWithProviderFailure(res, ticket, createProviderError({
+        message: providerErr.message,
+        code: 'ai_provider_misconfigured',
+        httpStatus: 503,
+      }), 'Invalid AI provider');
     }
 
     let results;
+    let activeModel = null;
+
     if (provider === 'gemini' || provider === 'ollama' || provider === 'groq') {
       if (provider === 'gemini' && !process.env.GEMINI_API_KEY) {
-        return respondWithProviderFailure(
-          res,
-          ticket,
-          new Error('Gemini is unavailable: GEMINI_API_KEY is not configured'),
-          'Gemini unavailable'
-        );
+        return respondWithProviderFailure(res, ticket, createProviderError({
+          message: 'Gemini is unavailable: GEMINI_API_KEY is not configured',
+          code: 'ai_provider_misconfigured',
+          httpStatus: 503,
+          provider: 'gemini',
+        }), 'Gemini unavailable', { provider });
       }
       if (provider === 'groq' && !(process.env.GROQ_API_KEY || '').trim()) {
-        return respondWithProviderFailure(
-          res,
-          ticket,
-          new Error('GROQ_API_KEY is not configured'),
-          'Groq unavailable'
-        );
+        return respondWithProviderFailure(res, ticket, createProviderError({
+          message: 'GROQ_API_KEY is not configured',
+          code: 'ai_provider_misconfigured',
+          httpStatus: 503,
+          provider: 'groq',
+        }), 'Groq unavailable', { provider });
       }
       if (provider === 'groq' && !(process.env.GROQ_MODEL || '').trim()) {
-        return respondWithProviderFailure(
-          res,
-          ticket,
-          new Error('GROQ_MODEL is not configured'),
-          'Groq unavailable'
-        );
+        // Not fatal: the Groq agent resolves an available model automatically.
+        console.warn('[AI] GROQ_MODEL is empty; Groq will resolve an available model automatically.');
       }
 
       const investigateFn = {
@@ -160,6 +243,7 @@ export async function analyzeTicket(req, res, next) {
       console.log(`[AI] Using ${provider} agent for ticket ${id}`);
       try {
         const llmResult = await investigateFn(id);
+        activeModel = llmResult.model || null;
         results = mapLlmResult(llmResult, provider);
         const { executeAction, evaluateEscalation } = await import('../services/ai/index.js');
         if (llmResult.escalationRequired) {
@@ -169,7 +253,12 @@ export async function analyzeTicket(req, res, next) {
           results.result = await executeAction(id, results.decision);
         }
       } catch (llmErr) {
-        return respondWithProviderFailure(res, ticket, llmErr, `${provider} agent failed for ticket ${id}`);
+        const errorProvider = llmErr?.provider || provider;
+        return respondWithProviderFailure(res, ticket, llmErr, `${provider} agent failed for ticket ${id}`, {
+          provider: errorProvider,
+          model: llmErr?.model || activeModel,
+          elapsedMs: Date.now() - startedAt,
+        });
       }
     } else {
       console.log(`[AI] Using rule-based pipeline for ticket ${id} (no AI_PROVIDER / GEMINI_API_KEY)`);
@@ -219,6 +308,7 @@ export async function analyzeTicket(req, res, next) {
           metadata: {
             recommendedAction: persistableAnalysis.recommendedAction || null,
             provider: results.provider || null,
+            model: activeModel,
           },
         }),
       },
@@ -235,6 +325,15 @@ export async function analyzeTicket(req, res, next) {
     const transformed = transformTicket(updatedTicket);
     transformed.ai_analysis = flatAnalysis;
 
+    console.log('[AI] analysis completed', {
+      ticketId: id,
+      provider: results.provider || 'rules',
+      model: activeModel,
+      elapsedMs: Date.now() - startedAt,
+      decision: persistableAnalysis.recommendedAction || null,
+      confidence: persistableAnalysis.overallConfidence ?? null,
+    });
+
     res.json({
       success: true,
       analysis: flatAnalysis,
@@ -245,6 +344,10 @@ export async function analyzeTicket(req, res, next) {
       return next(new AppError('Ticket not found', 404));
     }
     next(err);
+  } finally {
+    if (inFlight) {
+      endAnalysis(id, inFlight);
+    }
   }
 }
 
