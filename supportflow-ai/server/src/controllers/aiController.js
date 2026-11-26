@@ -17,6 +17,7 @@ import Ticket from '../models/Ticket.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { buildActivity, systemActor } from '../utils/workflow.js';
 import { assertAssignedOwner } from '../utils/assignment.js';
+import { transformTicket } from '../utils/transform.js';
 import {
   AI_PUBLIC_MESSAGE,
   createProviderError,
@@ -52,6 +53,13 @@ function hasStoredAnalysis(ticket) {
 }
 
 function mapLlmResult(llmResult, providerLabel) {
+  const agentMeta = {
+    toolsUsed: llmResult.toolsUsed,
+    agentState: llmResult.agentState,
+    intent: llmResult.intent,
+    decision: llmResult.decision,
+  };
+
   return {
     analysis: {
       ticketId: llmResult.ticketId,
@@ -82,24 +90,10 @@ function mapLlmResult(llmResult, providerLabel) {
     },
     result: null,
     provider: providerLabel,
-    geminiMeta: providerLabel === 'gemini' ? {
-      toolsUsed: llmResult.toolsUsed,
-      agentState: llmResult.agentState,
-      intent: llmResult.intent,
-      decision: llmResult.decision,
-    } : undefined,
-    ollamaMeta: providerLabel === 'ollama' ? {
-      toolsUsed: llmResult.toolsUsed,
-      agentState: llmResult.agentState,
-      intent: llmResult.intent,
-      decision: llmResult.decision,
-      model: llmResult.model,
-    } : undefined,
+    geminiMeta: providerLabel === 'gemini' ? agentMeta : undefined,
+    ollamaMeta: providerLabel === 'ollama' ? { ...agentMeta, model: llmResult.model } : undefined,
     groqMeta: providerLabel === 'groq' ? {
-      toolsUsed: llmResult.toolsUsed,
-      agentState: llmResult.agentState,
-      intent: llmResult.intent,
-      decision: llmResult.decision,
+      ...agentMeta,
       model: llmResult.model,
       modelFallback: llmResult.modelFallback === true,
     } : undefined,
@@ -114,7 +108,7 @@ function mapLlmResult(llmResult, providerLabel) {
  * is now an object with `message`/`code`/`status`, which is exactly what the
  * API client reads when a response is not 2xx.
  */
-async function respondWithProviderFailure(res, ticket, err, errorTitle, meta = {}) {
+function respondWithProviderFailure(res, ticket, err, errorTitle, meta = {}) {
   const status = httpStatusForProviderError(err, 503);
   const code = err?.code || 'ai_provider_error';
   const provider = meta.provider || err?.provider || 'unknown';
@@ -151,7 +145,6 @@ async function respondWithProviderFailure(res, ticket, err, errorTitle, meta = {
     ? 'AI re-analysis failed. Showing the previous analysis.'
     : AI_PUBLIC_MESSAGE;
 
-  const { transformTicket } = await import('../utils/transform.js');
   return res.status(status).json({
     success: false,
     error: { message, code, status },
@@ -184,7 +177,6 @@ export async function analyzeTicket(req, res, next) {
     inFlight = beginAnalysis(id);
     if (!inFlight) {
       console.warn(`[AI] Duplicate analyze request rejected for ticket ${id}`);
-      const { transformTicket } = await import('../utils/transform.js');
       const message = 'An AI analysis is already running for this ticket.';
       return res.status(409).json({
         success: false,
@@ -214,27 +206,8 @@ export async function analyzeTicket(req, res, next) {
     let activeModel = null;
 
     if (provider === 'gemini' || provider === 'ollama' || provider === 'groq') {
-      if (provider === 'gemini' && !process.env.GEMINI_API_KEY) {
-        return respondWithProviderFailure(res, ticket, createProviderError({
-          message: 'Gemini is unavailable: GEMINI_API_KEY is not configured',
-          code: 'ai_provider_misconfigured',
-          httpStatus: 503,
-          provider: 'gemini',
-        }), 'Gemini unavailable', { provider });
-      }
-      if (provider === 'groq' && !(process.env.GROQ_API_KEY || '').trim()) {
-        return respondWithProviderFailure(res, ticket, createProviderError({
-          message: 'GROQ_API_KEY is not configured',
-          code: 'ai_provider_misconfigured',
-          httpStatus: 503,
-          provider: 'groq',
-        }), 'Groq unavailable', { provider });
-      }
-      if (provider === 'groq' && !(process.env.GROQ_MODEL || '').trim()) {
-        // Not fatal: the Groq agent resolves an available model automatically.
-        console.warn('[AI] GROQ_MODEL is empty; Groq will resolve an available model automatically.');
-      }
-
+      // Credentials/models are validated by the provider agent itself, which
+      // throws a provider error carrying the right status and log detail.
       const investigateFn = {
         gemini: investigateWithGemini,
         ollama: investigateWithOllama,
@@ -321,7 +294,6 @@ export async function analyzeTicket(req, res, next) {
 
     const updatedTicket = await Ticket.findById(id).lean();
 
-    const { transformTicket } = await import('../utils/transform.js');
     const transformed = transformTicket(updatedTicket);
     transformed.ai_analysis = flatAnalysis;
 

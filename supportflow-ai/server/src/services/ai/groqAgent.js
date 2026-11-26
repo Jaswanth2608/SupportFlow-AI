@@ -253,7 +253,6 @@ function describeGroqError(err) {
     type: type || null,
     providerMessage: providerMessage ? String(providerMessage).slice(0, 1000) : null,
     retryAfterMs,
-    body: bodyCandidate ? { message: providerMessage, code: code ?? null, type: type ?? null } : null,
   };
 }
 
@@ -277,18 +276,6 @@ function isTimeoutOrNetworkError(details) {
  * Exported so provider error handling can be verified without live failures.
  */
 export function classifyGroqError(err) {
-  if (err?.isProviderError) {
-    return {
-      code: err.code || 'ai_provider_error',
-      status: err.upstreamStatus ?? null,
-      httpStatus: err.httpStatus || 502,
-      retryable: Boolean(err.retryable),
-      retryAfterMs: err.retryAfterMs ?? null,
-      timeout: Boolean(err.timeout),
-      detail: err.message,
-    };
-  }
-
   const details = describeGroqError(err);
   const { timeout, network } = isTimeoutOrNetworkError(details);
   const status = details.status;
