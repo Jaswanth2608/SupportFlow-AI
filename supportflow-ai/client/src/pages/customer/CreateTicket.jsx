@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Send, Loader2, Paperclip, X, FileText, Image } from 'lucide-react';
@@ -35,6 +35,15 @@ export default function CreateTicket() {
   const [attachment, setAttachment] = useState(null);
   const [attachmentError, setAttachmentError] = useState('');
   const fileInputRef = useRef(null);
+  const idempotencyKeyRef = useRef(null);
+
+  // Generate or reuse idempotency key
+  const getIdempotencyKey = useCallback(() => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = 'idem-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9);
+    }
+    return idempotencyKeyRef.current;
+  }, []);
 
   const handleChange = (e) => {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -78,6 +87,9 @@ export default function CreateTicket() {
         throw new Error('You must be signed in to create a ticket');
       }
       let ticket;
+      const idempotencyKey = getIdempotencyKey();
+      const headers = { 'x-idempotency-key': idempotencyKey };
+
       if (attachment) {
         const formData = new FormData();
         formData.append('subject', form.subject);
@@ -88,17 +100,22 @@ export default function CreateTicket() {
         formData.append('customer_name', user.name);
         formData.append('customer_email', user.email);
         formData.append('attachment', attachment);
-        ticket = await api.tickets.createWithPdf(formData);
+        ticket = await api.tickets.createWithPdf(formData, headers);
       } else {
         ticket = await api.tickets.create({
           ...form,
           customer_id: user.id,
           customer_name: user.name,
           customer_email: user.email,
-        });
+        }, headers);
       }
+
+      // Reset idempotency key for next submission
+      idempotencyKeyRef.current = null;
+
       navigate(`/tickets/${ticket.id}`);
     } catch (err) {
+      // Don't reset key on error - allows retry with same key
       setError(err.message || 'Failed to create ticket');
     } finally {
       setLoading(false);
