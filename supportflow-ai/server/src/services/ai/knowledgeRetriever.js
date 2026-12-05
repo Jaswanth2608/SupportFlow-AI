@@ -10,6 +10,8 @@
  * - Category match bonus
  * - Intent-based boost (refund, duplicate charge, etc.)
  *
+ * Returns documents with content snippets for grounded RAG responses.
+ *
  * Designed as a drop-in replacement boundary — swap for vector
  * search (pgvector + embeddings) when ready.
  */
@@ -126,6 +128,35 @@ function intentBoost(doc, detectedIntents) {
 }
 
 /**
+ * Extract relevant content snippets from document for RAG grounding.
+ * Returns up to 3 snippets around matching keywords.
+ */
+function extractSnippets(doc, analysis, maxSnippets = 3) {
+  const docText = doc.content;
+  const sentences = docText.split(/[.!?]+/).filter(s => s.trim().length > 20);
+  const keywords = (analysis.keywords || []).map(k => k.toLowerCase());
+  const summaryWords = (analysis.summary || '').toLowerCase().split(/\s+/).filter(w => w.length > 3);
+
+  const scored = sentences.map(sentence => {
+    const lowerSentence = sentence.toLowerCase();
+    let score = 0;
+    for (const kw of keywords) {
+      if (lowerSentence.includes(kw)) score += 2;
+    }
+    for (const sw of summaryWords) {
+      if (lowerSentence.includes(sw)) score += 1;
+    }
+    return { text: sentence.trim(), score };
+  });
+
+  return scored
+    .filter(s => s.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxSnippets)
+    .map(s => s.text);
+}
+
+/**
  * Score a knowledge document against the ticket analysis.
  * Returns a relevance score between 0 and 1.
  */
@@ -186,13 +217,18 @@ export async function retrieveKnowledge(analysis) {
 
   // Score and rank
   const scored = docs
-    .map((doc) => ({
-      documentId: doc._id?.toString(),
-      title: doc.title,
-      category: doc.category,
-      contentPreview: doc.content.slice(0, 200),
-      relevanceScore: scoreDocument(doc, analysis, detectedIntents),
-    }))
+    .map((doc) => {
+      const relevanceScore = scoreDocument(doc, analysis, detectedIntents);
+      const snippets = extractSnippets(doc, analysis);
+      return {
+        documentId: doc._id?.toString(),
+        title: doc.title,
+        category: doc.category,
+        contentPreview: doc.content.slice(0, 300),
+        relevanceScore,
+        snippets, // For grounded response generation
+      };
+    })
     .filter((d) => d.relevanceScore > 0.05) // minimum threshold
     .sort((a, b) => b.relevanceScore - a.relevanceScore)
     .slice(0, 5); // top 5
