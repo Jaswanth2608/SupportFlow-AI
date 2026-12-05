@@ -23,7 +23,7 @@ import {
   safeNotify,
 } from '../services/notifications.js';
 import { checkSLAResponse, checkSLAResolution } from '../services/sla.js';
-import { notifyStatusChanged: emailStatusChanged, notifyTicketResolved: emailTicketResolved, notifyTicketAssigned, safeNotify: safeEmailNotify } from '../services/email.js';
+import { notifyStatusChanged as emailStatusChanged, notifyTicketResolved as emailTicketResolved, notifyTicketAssigned, safeNotify as safeEmailNotify } from '../services/email.js';
 
 async function loadTicket(id) {
   const ticket = await Ticket.findById(id);

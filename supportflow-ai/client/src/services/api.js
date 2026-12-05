@@ -146,10 +146,10 @@ export const api = {
   tickets: {
     list: (params) => request(`/tickets?${new URLSearchParams(params)}`),
     get: (id) => request(`/tickets/${id}`),
-    create: (data) => request('/tickets', { method: 'POST', body: JSON.stringify(data) }),
-    createWithPdf: (formData) => {
+    create: (data, headers = {}) => request('/tickets', { method: 'POST', body: JSON.stringify(data), headers }),
+    createWithPdf: (formData, headers = {}) => {
       const url = `${apiBase()}/tickets`;
-      return fetch(url, { method: 'POST', credentials: 'include', body: formData })
+      return fetch(url, { method: 'POST', credentials: 'include', body: formData, headers })
         .then(async (response) => {
           if (!response.ok) {
             const error = await response.json().catch(() => ({ error: { message: 'Request failed' } }));

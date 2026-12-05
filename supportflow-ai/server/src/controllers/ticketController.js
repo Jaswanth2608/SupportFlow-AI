@@ -9,12 +9,12 @@ import { AppError } from '../middleware/errorHandler.js';
 import { transformTicket } from '../utils/transform.js';
 import { buildActivity, isAgentRole } from '../utils/workflow.js';
 import { actorUserId } from '../utils/assignment.js';
-import { safeNotify: safeNotifNotify } from '../services/notifications.js';
+import { safeNotify } from '../services/notifications.js';
 import { transformFeedback } from '../controllers/feedbackController.js';
 import crypto from 'crypto';
 import { applySLATicket } from '../services/sla.js';
 import { maybeAutoAssign } from '../services/assignment.js';
-import { notifyTicketCreated, safeNotify: safeEmailNotify } from '../services/email.js';
+import { notifyTicketCreated, safeNotify as safeEmailNotify } from '../services/email.js';
 
 // ── Attachment text extraction ───────────────────────────────────
 
@@ -301,7 +301,7 @@ export async function createTicket(req, res, next) {
     // ── Send notifications ──────────────────────────────────────
     safeEmailNotify(() => notifyTicketCreated(ticket));
     // Also keep in-app notification
-    safeNotifNotify(() => {
+    safeNotify(() => {
       import('../services/notifications.js').then(m => m.notifyNewTicket(ticket, customer_id));
     });
 
