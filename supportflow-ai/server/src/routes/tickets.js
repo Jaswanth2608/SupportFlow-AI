@@ -14,6 +14,7 @@ import {
 } from '../controllers/workflowController.js';
 import { submitFeedback, getTicketFeedback } from '../controllers/feedbackController.js';
 import { requireAgent, requireAuth } from '../middleware/auth.js';
+import { rateLimitByUser } from '../middleware/rateLimit.js';
 
 export const ticketRoutes = Router();
 
@@ -37,5 +38,6 @@ ticketRoutes.post('/:id/actions/apply-recommendation', requireAgent, applyRecomm
 ticketRoutes.post('/:id/feedback', submitFeedback);
 ticketRoutes.get('/:id/feedback', getTicketFeedback);
 
-ticketRoutes.post('/:id/analyze', requireAgent, analyzeTicket);
+// AI analysis: 3 analyses per minute per user (prevents Groq abuse)
+ticketRoutes.post('/:id/analyze', requireAgent, rateLimitByUser({ windowMs: 60000, max: 3 }), analyzeTicket);
 ticketRoutes.get('/:id/analysis', getAnalysis);
