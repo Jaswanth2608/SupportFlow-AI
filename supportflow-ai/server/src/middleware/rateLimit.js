@@ -42,9 +42,11 @@ export function rateLimit(options = {}) {
   const windowMs = options.windowMs || 60000;
   const max = options.max || 100;
   const keyGenerator = options.keyGenerator || getDefaultKeyGenerator;
-  const skip = options.skip || (() => process.env.NODE_ENV === 'test');
+  const skip = options.skip || (() => process.env.NODE_ENV === 'test' || process.env.TEST_MODE === 'true');
 
   return function rateLimitMiddleware(req, res, next) {
+    // Check test mode at request time, not middleware creation time
+    if (process.env.NODE_ENV === 'test' || process.env.TEST_MODE === 'true') return next();
     if (skip(req)) return next();
 
     // Skip rate limiting if no key can be generated (e.g., unauthenticated requests to some endpoints)
