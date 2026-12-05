@@ -36,13 +36,17 @@ setInterval(() => {
  * @param {number} options.windowMs - Time window in milliseconds
  * @param {number} options.max - Max requests per window
  * @param {Function} options.keyGenerator - Custom key generator function
+ * @param {boolean} options.skip - Skip rate limiting if true (useful for tests)
  */
 export function rateLimit(options = {}) {
   const windowMs = options.windowMs || 60000;
   const max = options.max || 100;
   const keyGenerator = options.keyGenerator || getDefaultKeyGenerator;
+  const skip = options.skip || (() => process.env.NODE_ENV === 'test');
 
   return function rateLimitMiddleware(req, res, next) {
+    if (skip(req)) return next();
+
     // Skip rate limiting if no key can be generated (e.g., unauthenticated requests to some endpoints)
     const key = keyGenerator(req);
     if (!key) return next();
