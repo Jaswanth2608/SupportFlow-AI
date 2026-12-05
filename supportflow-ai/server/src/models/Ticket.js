@@ -190,6 +190,33 @@ const ticketSchema = new mongoose.Schema(
       default: null,
     },
 
+    // ── SLA fields ───────────────────────────────────────────────
+    sla: {
+      // The SLA policy applied to this ticket
+      policyId: { type: String, default: null },
+      // Response deadline (first agent response)
+      responseDueAt: { type: Date, default: null, index: true },
+      // Resolution deadline
+      resolutionDueAt: { type: Date, default: null, index: true },
+      // SLA status tracking
+      responseStatus: {
+        type: String,
+        enum: ['pending', 'met', 'breached', 'na'],
+        default: 'pending',
+      },
+      resolutionStatus: {
+        type: String,
+        enum: ['pending', 'met', 'breached', 'na'],
+        default: 'pending',
+      },
+      // First response timestamp (for SLA measurement)
+      firstResponseAt: { type: Date, default: null },
+      // SLA breach notifications sent
+      breachAlertsSent: { type: Number, default: 0 },
+      // Warning alerts sent (at 80% of SLA)
+      warningAlertsSent: { type: Number, default: 0 },
+    },
+
     messages: {
       type: [messageSchema],
       default: [],

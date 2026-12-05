@@ -12,6 +12,9 @@ import { actorUserId } from '../utils/assignment.js';
 import { notifyNewTicket, safeNotify } from '../services/notifications.js';
 import { transformFeedback } from '../controllers/feedbackController.js';
 import crypto from 'crypto';
+import { applySLATicket } from '../services/sla.js';
+import { maybeAutoAssign } from '../services/assignment.js';
+import { notifyTicketCreated, safeNotify: safeEmailNotify } from '../services/email.js';
 
 // ── Attachment text extraction ───────────────────────────────────
 
@@ -289,7 +292,14 @@ export async function createTicket(req, res, next) {
       }
     }
 
-    await safeNotify(() => notifyNewTicket(ticket, customer_id));
+    // ── Apply SLA targets ──────────────────────────────────────
+    setImmediate(() => applySLATicket(ticket._id));
+
+    // ── Trigger auto-assignment (after brief delay for manual claims) ────
+    maybeAutoAssign(ticket._id);
+
+    // ── Send notifications ──────────────────────────────────────
+    safeEmailNotify(() => notifyTicketCreated(ticket));
 
     // ── Trigger background AI analysis (non-blocking) ───────────
     setImmediate(() => runBackgroundAnalysis(ticket._id));

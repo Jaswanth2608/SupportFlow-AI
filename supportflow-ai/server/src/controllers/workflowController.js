@@ -22,6 +22,8 @@ import {
   notifyTicketResolved,
   safeNotify,
 } from '../services/notifications.js';
+import { checkSLAResponse, checkSLAResolution } from '../services/sla.js';
+import { notifyStatusChanged: emailStatusChanged, notifyTicketResolved: emailTicketResolved, notifyTicketAssigned, safeNotify: safeEmailNotify } from '../services/email.js';
 
 async function loadTicket(id) {
   const ticket = await Ticket.findById(id);
@@ -80,8 +82,11 @@ export async function updateTicketStatus(req, res, next) {
     if (fromStatus !== toStatus) {
       if (toStatus === 'resolved') {
         await safeNotify(() => notifyTicketResolved(ticket));
+        await checkSLAResolution(ticket._id);
+        safeEmailNotify(() => emailTicketResolved(ticket));
       } else {
         await safeNotify(() => notifyStatusChanged(ticket, fromStatus, toStatus));
+        safeEmailNotify(() => emailStatusChanged(ticket, fromStatus, toStatus, actor));
       }
     }
     jsonTicket(res, ticket);
@@ -124,6 +129,12 @@ export async function addTicketMessage(req, res, next) {
     });
 
     await ticket.save();
+
+    // Check SLA response on first agent reply
+    if (isAgentRole(actor.role)) {
+      await checkSLAResponse(ticket._id);
+    }
+
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -193,6 +204,8 @@ export async function startWorking(req, res, next) {
       throw new AppError('This ticket is assigned to another agent.', 403);
     }
     await safeNotify(() => notifyAgentStarted(claimed));
+    await checkSLAResponse(claimed._id);
+    safeEmailNotify(() => notifyTicketAssigned(claimed, actor.id));
     jsonTicket(res, claimed);
   } catch (err) {
     handleCast(err, next);
@@ -266,6 +279,8 @@ export async function resolveTicket(req, res, next) {
     });
     await ticket.save();
     await safeNotify(() => notifyTicketResolved(ticket));
+    await checkSLAResolution(ticket._id);
+    safeEmailNotify(() => emailTicketResolved(ticket));
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
@@ -336,6 +351,7 @@ export async function escalateTicket(req, res, next) {
     });
     await ticket.save();
     await safeNotify(() => notifyStatusChanged(ticket, fromStatus, ticket.status));
+    safeEmailNotify(() => emailStatusChanged(ticket, fromStatus, 'escalated', actor));
     jsonTicket(res, ticket);
   } catch (err) {
     handleCast(err, next);
