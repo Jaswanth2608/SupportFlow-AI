@@ -3,6 +3,7 @@ import Feedback from '../models/Feedback.js';
 import User from '../models/User.js';
 import { isAgentRole } from '../utils/workflow.js';
 import { actorUserId, assignedAgentId, isValidUserId } from '../utils/assignment.js';
+import { getSLAMetrics } from '../services/sla.js';
 
 function formatDuration(ms) {
   if (!Number.isFinite(ms) || ms < 0) return null;
@@ -104,6 +105,7 @@ export async function getAnalytics(req, res, next) {
     }
 
     let agentWorkload = [];
+    let slaMetrics = { response: { met: 0, breached: 0, pending: 0 }, resolution: { met: 0, breached: 0, pending: 0 } };
     if (staff) {
       const openStatuses = ['open', 'in_progress', 'waiting_for_customer', 'escalated'];
       const assigned = await Ticket.aggregate([
@@ -149,6 +151,9 @@ export async function getAnalytics(req, res, next) {
           averageResolutionTime: formatDuration(avg),
         };
       });
+
+      // Get SLA metrics for agents
+      slaMetrics = await getSLAMetrics();
     }
 
     res.json({
@@ -173,6 +178,16 @@ export async function getAnalytics(req, res, next) {
         distribution: ratingDistribution,
       },
       agentWorkload,
+      sla: {
+        response: slaMetrics.response,
+        resolution: slaMetrics.resolution,
+        responseRate: slaMetrics.response.met + slaMetrics.response.breached > 0
+          ? Math.round((slaMetrics.response.met / (slaMetrics.response.met + slaMetrics.response.breached)) * 100)
+          : 0,
+        resolutionRate: slaMetrics.resolution.met + slaMetrics.resolution.breached > 0
+          ? Math.round((slaMetrics.resolution.met / (slaMetrics.resolution.met + slaMetrics.resolution.breached)) * 100)
+          : 0,
+      },
     });
   } catch (err) {
     next(err);

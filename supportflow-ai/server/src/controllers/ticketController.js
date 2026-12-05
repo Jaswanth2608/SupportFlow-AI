@@ -9,7 +9,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { transformTicket } from '../utils/transform.js';
 import { buildActivity, isAgentRole } from '../utils/workflow.js';
 import { actorUserId } from '../utils/assignment.js';
-import { notifyNewTicket, safeNotify } from '../services/notifications.js';
+import { safeNotify: safeNotifNotify } from '../services/notifications.js';
 import { transformFeedback } from '../controllers/feedbackController.js';
 import crypto from 'crypto';
 import { applySLATicket } from '../services/sla.js';
@@ -300,6 +300,10 @@ export async function createTicket(req, res, next) {
 
     // ── Send notifications ──────────────────────────────────────
     safeEmailNotify(() => notifyTicketCreated(ticket));
+    // Also keep in-app notification
+    safeNotifNotify(() => {
+      import('../services/notifications.js').then(m => m.notifyNewTicket(ticket, customer_id));
+    });
 
     // ── Trigger background AI analysis (non-blocking) ───────────
     setImmediate(() => runBackgroundAnalysis(ticket._id));

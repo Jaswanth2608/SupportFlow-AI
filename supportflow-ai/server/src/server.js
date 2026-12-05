@@ -13,6 +13,7 @@ import { notificationRoutes } from './routes/notifications.js';
 
 import { authMiddleware } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { startSLAMonitor, stopSLAMonitor } from './services/slaMonitor.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -119,6 +120,18 @@ const startServer = async () => {
     // Connect to MongoDB first
     await connectDB();
 
+    // Start SLA monitor (5 minute interval)
+    startSLAMonitor(5 * 60 * 1000);
+
+    // Graceful shutdown
+    const shutdown = async (signal) => {
+      console.log(`\n[Server] Received ${signal}, shutting down gracefully...`);
+      stopSLAMonitor();
+      process.exit(0);
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
+
     app.listen(PORT, () => {
       console.log('');
       console.log('========================================');
@@ -127,6 +140,7 @@ const startServer = async () => {
       console.log(`📡 Port: ${PORT}`);
       console.log(`🌐 CORS origins: ${clientOrigins.join(', ') || '(none)'}`);
       console.log(`🤖 AI_PROVIDER: ${process.env.AI_PROVIDER || '(unset)'}`);
+      console.log(`⏰ SLA Monitor: Active (5 min interval)`);
       console.log('========================================');
       console.log('');
     });
